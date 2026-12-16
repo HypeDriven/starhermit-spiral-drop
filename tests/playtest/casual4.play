@@ -1,0 +1,274 @@
+# viewport 1280x720@1
+until 600 Spiral Drop
+frames 30
+save title
+click =Practice
+until 120 Never affects ratings
+click Calm — 10 layers, light danger
+until 120 =Start
+click =Start
+until 300 =3
+frames 100
+hold ArrowRight
+frames 600
+save practice-mid
+until 3000 Score breakdown
+release ArrowRight
+save practice-res
+click =Retry
+until 300 =3
+hold ArrowRight
+until 3000 Score breakdown
+save practice-res2
+click ← Menu
+until 120 Daily Drop
+click =Daily Drop
+until 120 =Start
+save daily-menu
+click =Start
+until 300 =3
+frames 200
+save daily-idle
+frames 300
+until 1500 Score breakdown
+save daily-res
+click =Retry
+until 300 =3
+frames 200
+save daily-retry
+until 1500 Score breakdown
+save daily-res2
+click ← Menu
+until 120 Daily Drop
+click =Challenges
+until 120 Constrained goals
+frames 10
+save challenges
+click ← Back
+until 120 Daily Drop
+click =Balls
+until 120 A look is only a coat of paint
+frames 10
+save balls
+click ← Back
+until 120 Daily Drop
+click ▶ Play — start the Journey
+until 120 =Start
+save j-setup
+click =Start
+until 300 =3
+frames 157
+until 300 =3
+frames 157
+hold ArrowRight
+frames 1
+release ArrowRight
+hold ArrowRight
+frames 0
+release ArrowRight
+frames 1
+hold ArrowRight
+frames 1
+release ArrowRight
+frames 1
+hold ArrowRight
+frames 1
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+frames 1
+hold ArrowRight
+frames 1
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 78
+release ArrowLeft
+frames 1
+hold ArrowLeft
+frames 1
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 12
+release ArrowRight
+frames 1
+hold ArrowLeft
+frames 1
+release ArrowLeft
+frames 4
+hold ArrowLeft
+frames 1
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+frames 1
+hold ArrowLeft
+frames 1
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+frames 1
+hold ArrowLeft
+frames 40
+release ArrowLeft
+frames 1
+hold ArrowLeft
+frames 1
+release ArrowLeft
+frames 1
+hold ArrowLeft
+frames 1
+release ArrowLeft
+frames 1
+hold ArrowLeft
+frames 1
+release ArrowLeft
+frames 1
+hold ArrowLeft
+frames 1
+release ArrowLeft
+hold ArrowRight
+frames 3
+release ArrowRight
+frames 1
+hold ArrowRight
+frames 1
+release ArrowRight
+frames 1
+hold ArrowRight
+frames 1
+release ArrowRight
+frames 1
+hold ArrowRight
+frames 1
+release ArrowRight
+frames 1
+hold ArrowRight
+frames 1
+release ArrowRight
+frames 1
+hold ArrowRight
+frames 1
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 0
+release ArrowRight
+hold ArrowLeft
+frames 0
+release ArrowLeft
+hold ArrowRight
+frames 5
+release ArrowRight
+hold ArrowLeft
+frames 1
+release ArrowLeft
+until 600 Score breakdown
+frames 20
+save j-res

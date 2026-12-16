@@ -1,0 +1,33 @@
+# viewport 390x844@3
+until 600 Spiral Drop
+frames 30
+touch =Balls
+until 120 A look is only a coat of paint
+frames 10
+save b1-balls
+touch ← Back
+until 120 Daily Drop
+frames 10
+touch ▶ Play — start the Journey
+until 120 =Start
+frames 10
+touch =Start
+until 300 =3
+frames 175
+hold ArrowRight
+frames 120
+save l1-mid
+frames 120
+save l2-mid
+frames 200
+save l3-mid
+frames 300
+save l4-mid
+release ArrowRight
+until 900 Run over
+frames 20
+save l5-over
+touch =Retry
+until 300 =3
+frames 150
+save l6-retry

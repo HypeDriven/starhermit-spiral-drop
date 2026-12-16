@@ -1,0 +1,160 @@
+# viewport 390x844@3
+until 600 Spiral Drop
+frames 30
+save p01-home
+touch =Balls
+until 120 A look is only a coat of paint
+frames 10
+save p02-balls
+touch ← Back
+until 120 Daily Drop
+frames 10
+touch =Challenges
+until 120 Constrained goals
+frames 10
+save p03-challenges
+touch ← Back
+until 120 Daily Drop
+frames 10
+touch =Learn to Play
+until 120 One rule at a time
+frames 10
+save p04-learn
+touch 1. Rotate the Tower
+until 120 =Start
+frames 10
+save p05-lesson-setup
+touch =Start
+until 300 =3
+frames 60
+save p06-countdown
+frames 140
+save p07-lesson-start
+repeat 3000 until Score breakdown
+swipe 25% 55% 85% 55% 30
+frames 20
+end
+frames 10
+save p08-lesson-results
+touch ← Menu
+until 120 Daily Drop
+frames 10
+touch ▶ Play
+until 120 =Start
+frames 10
+save p09-journey-setup
+touch =Start
+until 300 =3
+frames 200
+save p10-journey-a
+swipe 25% 55% 60% 55% 10
+frames 40
+save p11-journey-b
+swipe 22% 55% 73% 55% 10
+frames 30
+swipe 59% 55% 32% 55% 10
+frames 30
+swipe 26% 55% 84% 55% 10
+frames 30
+swipe 70% 55% 34% 55% 10
+frames 30
+save p12-journey
+swipe 35% 55% 73% 55% 10
+frames 30
+swipe 74% 55% 17% 55% 10
+frames 30
+swipe 15% 55% 84% 55% 10
+frames 30
+swipe 70% 55% 41% 55% 10
+frames 30
+save p13-journey
+swipe 23% 55% 72% 55% 10
+frames 30
+swipe 61% 55% 22% 55% 10
+frames 30
+swipe 37% 55% 70% 55% 10
+frames 30
+swipe 81% 55% 32% 55% 10
+frames 30
+save p14-journey
+swipe 32% 55% 70% 55% 10
+frames 30
+swipe 75% 55% 27% 55% 10
+frames 30
+swipe 42% 55% 59% 55% 10
+frames 30
+swipe 75% 55% 22% 55% 10
+frames 30
+save p15-journey
+swipe 19% 55% 82% 55% 10
+frames 30
+swipe 71% 55% 44% 55% 10
+frames 30
+swipe 27% 55% 78% 55% 10
+frames 30
+swipe 76% 55% 15% 55% 10
+frames 30
+save p16-journey
+swipe 39% 55% 57% 55% 10
+frames 30
+swipe 79% 55% 20% 55% 10
+frames 30
+swipe 45% 55% 73% 55% 10
+frames 30
+swipe 64% 55% 16% 55% 10
+frames 30
+save p17-journey
+swipe 39% 55% 55% 55% 10
+frames 30
+swipe 82% 55% 41% 55% 10
+frames 30
+swipe 23% 55% 70% 55% 10
+frames 30
+swipe 78% 55% 34% 55% 10
+frames 30
+save p18-journey
+swipe 44% 55% 83% 55% 10
+frames 30
+swipe 77% 55% 27% 55% 10
+frames 30
+swipe 40% 55% 84% 55% 10
+frames 30
+swipe 67% 55% 28% 55% 10
+frames 30
+save p19-journey
+swipe 38% 55% 80% 55% 10
+frames 30
+swipe 69% 55% 33% 55% 10
+frames 30
+swipe 45% 55% 84% 55% 10
+frames 30
+swipe 83% 55% 19% 55% 10
+frames 30
+save p20-journey
+swipe 26% 55% 58% 55% 10
+frames 30
+swipe 59% 55% 16% 55% 10
+frames 30
+swipe 30% 55% 61% 55% 10
+frames 30
+swipe 85% 55% 23% 55% 10
+frames 30
+save p21-journey
+swipe 36% 55% 68% 55% 10
+frames 30
+swipe 75% 55% 39% 55% 10
+frames 30
+swipe 42% 55% 64% 55% 10
+frames 30
+swipe 71% 55% 28% 55% 10
+frames 30
+save p22-journey
+swipe 41% 55% 67% 55% 10
+frames 30
+swipe 66% 55% 33% 55% 10
+frames 30
+swipe 32% 55% 73% 55% 10
+frames 30
+swipe 73% 55% 28% 55% 10
+frames 30
+save p23-journey

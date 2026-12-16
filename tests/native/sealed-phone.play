@@ -1,0 +1,20 @@
+# viewport 390x844@3
+until 600 Spiral Drop
+frames 30
+touch =Learn to Play
+until 120 =6. Sealed Rings
+touch =6. Sealed Rings
+until 120 =Start
+frames 10
+touch =Start
+until 300 =3
+frames 180
+save sealed-ring
+repeat 600 until Score breakdown
+swipe 72% 55% 28% 55% 8
+frames 50
+end
+frames 10
+expect Base Reached!
+expect =235
+save sealed-results

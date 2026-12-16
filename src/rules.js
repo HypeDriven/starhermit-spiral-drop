@@ -18,8 +18,10 @@
   var GRAVITY = 0.0016;                  // layer-units per tick^2
   var MAX_FALL_SPEED = 0.09;             // layer-units per tick
   var BALL_CLEARANCE = 0.045;            // rad of ball angular radius subtracted from gap
-  var SMASH_STREAK = 3;                  // consecutive passed layers required to smash danger
-  var RESOLVE_TICKS = 4;                 // short non-interruptible landing resolution
+  var SMASH_STREAK = 3;                  // consecutive passed layers required to smash a barrier
+  var RIM_WIDTH = 0.14;                  // rad outside the clear gap edge that counts as a rim clip
+  var RIM_BOUNCE_SPEED = 0.03;           // layer-units per tick, upward
+  var RESOLVE_TICKS = 4;                // short non-interruptible landing resolution
   var MAX_TICKS = TICK_RATE * 60 * 30;   // hard bound: 30 sim-minutes, no unbounded loops
 
   var SCORE = {
@@ -29,7 +31,8 @@
     PRECISION_MIN: 0.75,
     COMPLETION: 100,
     TIME_BONUS_PER_TICK: 0.5, // per tick under par
-    SMASH: 25
+    SMASH: 50,
+    TOWER: 40           // per tower base reached in a chain of short towers
   };
 
   // ---------- Seeded RNG (mulberry32) + string hash (FNV-1a 32-bit)
@@ -75,7 +78,12 @@
   }
 
   // ---------- Layers
-  // layer = { offset, gapCenter, gapWidth, danger: [[start,width],...], drift }
+  // layer = { offset, gapCenter, gapWidth, danger: [[start,width],...], drift, sealed?, lip?, base? }
+  //   lip:  a rest lip. Never has danger sectors; a ball landing on it rests safely
+  //         and keeps its smash charge, so the player can wait for the next gap.
+  //   base: the base of one short tower in a chain. A lip, and the first arrival of
+  //         the ball at it banks SCORE.TOWER.
+  //   drift: the ring turns on its own (radians per tick) whatever the tower does.
   // World angle of a layer-local angle `local` at tick t:
   //   world = towerAngle + layer.offset + layer.drift * t + local
   function layerBaseAngle(state, layer) {
@@ -86,6 +94,7 @@
   // center of the layer's gap (signed), and whether the ball clears the gap.
   function gapAlignment(state, layerIndex) {
     var layer = state.config.layers[layerIndex];
+    if (layer.sealed === true) return { delta: 0, clear: false, quality: 0 };
     var gapWorld = layerBaseAngle(state, layer) + layer.gapCenter;
     var d = angleDelta(0, gapWorld); // from ball (0) to gap center
     var half = layer.gapWidth / 2 - BALL_CLEARANCE;
@@ -118,8 +127,11 @@
     for (var i = 0; i < config.layers.length; i++) {
       var l = config.layers[i];
       if (!l || typeof l.gapCenter !== 'number' || typeof l.gapWidth !== 'number') return 'layer-malformed';
-      if (!(l.gapWidth > 0.15 && l.gapWidth < TWO_PI - 0.5)) return 'gap-out-of-range';
+      if (l.sealed === true) {
+        if (i === 0 || l.gapWidth !== 0 || !Array.isArray(l.danger) || l.danger.length !== 0) return 'sealed-ring-malformed';
+      } else if (!(l.gapWidth > 0.15 && l.gapWidth < TWO_PI - 0.5)) return 'gap-out-of-range';
       if (!Array.isArray(l.danger)) return 'danger-malformed';
+      if ((l.lip === true || l.base === true) && (l.sealed === true || l.danger.length !== 0)) return 'lip-ring-malformed';
       if (typeof l.offset !== 'number' || typeof l.drift !== 'number') return 'layer-malformed';
     }
     return null;
@@ -147,7 +159,7 @@
       streak: 0,                // layers passed without resting (drives smash)
       resolveTicks: 0,
       smashAvailableNotified: false,
-      score: { layers: 0, combo: 0, precision: 0, smash: 0, completion: 0, timeBonus: 0 },
+      score: { layers: 0, combo: 0, precision: 0, smash: 0, completion: 0, timeBonus: 0 }, // towers: added on the first base
       stats: {
         moves: 0, rotationTicks: 0, invalidActions: 0, undos: 0,
         layersPassed: 0, bestFall: 0, smashes: 0
@@ -186,7 +198,7 @@
 
   function totalScore(state) {
     var s = state.score;
-    return s.layers + s.combo + s.precision + s.smash + s.completion + s.timeBonus;
+    return s.layers + s.combo + s.precision + s.smash + s.completion + s.timeBonus + (s.towers || 0);
   }
 
   function snapshot(state) {
@@ -343,6 +355,15 @@
         // Reached the plane of ring `surface`. The tower may have rotated during
         // the fall, so legality is re-evaluated at the crossing instant.
         var g = gapAlignment(state, surface);
+        var surfLayer = state.config.layers[surface];
+        var isBase = surfLayer.base === true;
+        var isLip = isBase || surfLayer.lip === true;
+        if (isBase) {
+          // first arrival at a tower's base banks the chain bonus, whether the ball
+          // lands on it or drops straight through
+          state.score.towers = (state.score.towers || 0) + SCORE.TOWER;
+          state.stats.towers = (state.stats.towers || 0) + 1;
+        }
         if (g.clear) {
           // passes cleanly through the gap of ring `surface`
           state.ball.layer = surface;
@@ -352,16 +373,19 @@
           if (state.fallPassed > state.stats.bestFall) state.stats.bestFall = state.fallPassed;
           state.score.layers += SCORE.LAYER;
           state.lastEvent = { type: 'passThrough', layer: surface, streak: state.streak };
+          if (isBase) state.lastEvent.base = true;
           if (state.tick % TICK_RATE === 0) pushHash(state);
           return state;
         }
         // The gap is not under the ball: it lands on top of ring `surface`
         // (ball.layer stays at surface-1 — the ring is landed on, not passed).
-        var danger = pointInDanger(state, surface);
+        var sealed = state.config.layers[surface].sealed === true;
+        var danger = sealed || pointInDanger(state, surface);
         var smashStreak = (state.config.mechanics && state.config.mechanics.smashStreak) || SMASH_STREAK;
         if (danger && state.streak < smashStreak) {
           state.ball.y = surface;
-          finish(state, 'danger-sector', { layer: surface, streak: state.streak });
+          if (sealed) state.ball.vy = 0;
+          finish(state, sealed ? 'sealed-ring' : 'danger-sector', { layer: surface, streak: state.streak });
           return state;
         }
         if (danger) {
@@ -373,7 +397,22 @@
           state.fallPassed++;
           state.score.smash += SCORE.SMASH;
           state.score.layers += SCORE.LAYER;
-          state.lastEvent = { type: 'smash', layer: surface };
+          state.lastEvent = sealed ? { type: 'smash', layer: surface, sealed: true } : { type: 'smash', layer: surface };
+          pushHash(state);
+          return state;
+        }
+        // Rim bounce (opt-in per content: mechanics.rimBounce). A charged ball that
+        // clips the safe rim just outside the gap bounces up instead of settling,
+        // loses its charge, and stays in the air so the player can rotate for the
+        // gap. The lost charge makes the next contact an ordinary landing.
+        var rimOn = state.config.mechanics && state.config.mechanics.rimBounce === true;
+        if (rimOn && state.streak > 0 && !sealed && !isLip &&
+            Math.abs(g.delta) < (state.config.layers[surface].gapWidth / 2 - BALL_CLEARANCE) + RIM_WIDTH) {
+          state.ball.y = surface;
+          state.ball.vy = -RIM_BOUNCE_SPEED;
+          state.streak = 0;
+          state.stats.rimBounces = (state.stats.rimBounces || 0) + 1;
+          state.lastEvent = { type: 'bounce', layer: surface };
           pushHash(state);
           return state;
         }
@@ -382,13 +421,15 @@
         state.ball.vy = 0;
         if (state.fallPassed > 1) state.score.combo += SCORE.COMBO_STEP * (state.fallPassed - 1);
         if (state.fallQuality >= SCORE.PRECISION_MIN) state.score.precision += SCORE.PRECISION;
-        state.streak = 0;
+        if (!isLip) state.streak = 0; // a rest lip keeps the smash charge
         state.phase = 'resolving';
         state.resolveTicks = RESOLVE_TICKS;
         state.lastEvent = {
           type: 'land', layer: surface, falls: state.fallPassed,
           precision: state.fallQuality >= SCORE.PRECISION_MIN
         };
+        if (isBase) state.lastEvent.base = true;
+        else if (isLip) state.lastEvent.lip = true;
         pushHash(state);
         return state;
       }
@@ -410,6 +451,7 @@
     if (state.phase === 'terminal') return { action: 'none', reason: 'game-over' };
     var next = state.ball.layer + 1;
     if (next >= state.config.layers.length) return { action: 'none', reason: 'at-base' };
+    if (state.config.layers[next].sealed === true) return { action: 'wait', reason: 'sealed-ring' };
     var al = gapAlignment(state, next);
     if (al.clear) return { action: 'wait', reason: 'gap-aligned' };
     // Rotating +1 moves gapWorld by +ROT_SPEED per tick; we want delta→0.

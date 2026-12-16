@@ -40,7 +40,7 @@ export const TOWER = {
   ringInner: 0.85, ringOuter: 2.05, ringThick: 0.16, pillarRadius: 0.55, ballRadius: 0.17, ballOrbit: 1.45,
   ringSpacing: 1.0, visibleAbove: 4, visibleBelow: 14,
 };
-export interface View { towerAngle: number; ballY: number; phase: string; streak: number; smashReady: boolean; restRing: number; tick: number }
+export interface View { towerAngle: number; ballY: number; phase: string; streak: number; smashReady: boolean; restRing: number; passedRing: number; tick: number }
 const PI = Math.PI;
 
 // ---------------------------------------------------------------- procedural textures (render.js, unchanged drawing)
@@ -95,11 +95,32 @@ function stripeTexture(base: string, stripeDark: boolean): CanvasTexture {
   const { c, g } = canvas(64, 64);
   // render.js makeStripeTexture: no colorSpace, so the bytes are linear values as r160 read them
   g.fillStyle = base; g.fillRect(0, 0, 64, 64);
-  g.strokeStyle = stripeDark ? "#000" : "rgba(0,0,0,0.35)"; g.lineWidth = 7;
+  g.strokeStyle = stripeDark ? "#000" : "rgba(0,0,0,0.72)"; g.lineWidth = 9;
   for (let i = -64; i < 128; i += 16) { g.beginPath(); g.moveTo(i, 70); g.lineTo(i + 70, -6); g.stroke(); }
   const tex = new CanvasTexture(c);
   tex.wrapS = tex.wrapT = RepeatWrapping;
   tex.repeat.set(6, 1);
+  return tex;
+}
+
+/** A ball look's pattern, drawn light and dark so the ball's colour tints it (a read that needs no colour). */
+function ballPatternTexture(pattern: string): CanvasTexture | null {
+  if (pattern === "plain") return null;
+  const { c, g } = canvas(128, 64);
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, 128, 64);
+  g.fillStyle = "#3a3a46";
+  if (pattern === "stripes") {
+    for (let y = 0; y < 64; y += 16) g.fillRect(0, y, 128, 8);
+  } else if (pattern === "bands") {
+    for (let x = 0; x < 128; x += 32) g.fillRect(x, 0, 12, 64);
+  } else if (pattern === "checker") {
+    for (let y = 0; y < 64; y += 16) for (let x = 0; x < 128; x += 16) { if (((x + y) / 16) % 2 === 0) g.fillRect(x, y, 16, 16); }
+  } else if (pattern === "dots") {
+    for (let y = 8; y < 64; y += 16) for (let x = 8 + ((y / 16) % 2) * 8; x < 128; x += 16) { g.beginPath(); g.arc(x, y, 4.5, 0, PI * 2); g.fill(); }
+  }
+  const tex = new CanvasTexture(c);
+  tex.wrapS = tex.wrapT = RepeatWrapping;
+  tex.colorSpace = SRGBColorSpace;
   return tex;
 }
 
@@ -223,6 +244,7 @@ interface RingView { group: Group; index: number; meshes: Mesh[] }
 const ringPool: RingView[] = [];
 const ringByIndex = new Map<number, RingView>();
 let safeMat: Lit | null = null, dangerMat: Lit | null = null, ghostMat: MeshBasicMaterial | null = null;
+let lipMat: Lit | null = null, towerBaseMat: Lit | null = null;
 let stripeTex: CanvasTexture | null = null;
 
 function makeRingView(): RingView {
@@ -241,7 +263,7 @@ function buildRingView(v: RingView, layer: Layer, isRestRing: boolean): void {
   const gapStart = layer.gapCenter - layer.gapWidth / 2;
   const gapEnd = layer.gapCenter + layer.gapWidth / 2;
   const segs: { start: number; width: number; danger: boolean }[] = [];
-  const events = layer.danger.slice().sort((a, b) => a[0] - b[0]).map((d) => [d[0], d[1]] as [number, number]);
+  const events: [number, number][] = layer.sealed ? [[0, PI], [PI, PI]] : layer.danger.slice().sort((a, b) => a[0] - b[0]);
   let cursor = gapEnd;
   let guard = 0;
   while (cursor < gapStart + PI * 2 - 0.0001 && guard++ < 32) {
@@ -260,13 +282,21 @@ function buildRingView(v: RingView, layer: Layer, isRestRing: boolean): void {
   const b = look.budget;
   for (const s of segs) {
     const geo = ringSectorGeometry(TOWER.ringInner, TOWER.ringOuter, TOWER.ringThick, s.start, s.width, look.detailed, b.curve, b.bevel);
-    const mesh = new Mesh(geo, s.danger ? dangerMat : safeMat);
+    const flat = layer.base ? towerBaseMat ?? safeMat : layer.lip ? lipMat ?? safeMat : safeMat;
+    const mesh = new Mesh(geo, s.danger ? dangerMat : flat);
     mesh.castShadow = look.shadows > 0;
     mesh.receiveShadow = true;
     v.group.add(mesh);
     v.meshes.push(mesh);
   }
-  if (isRestRing) {
+  if (layer.lip || layer.base) {
+    // the lip: a raised outer collar, so a rest ring reads without its colour
+    const collar = new Mesh(ringSectorGeometry(TOWER.ringOuter, TOWER.ringOuter + 0.14, TOWER.ringThick + 0.1, 0, PI * 2, false, b.curve * 2), layer.base ? towerBaseMat ?? safeMat! : lipMat ?? safeMat!);
+    collar.receiveShadow = true;
+    v.group.add(collar);
+    v.meshes.push(collar);
+  }
+  if (isRestRing && !layer.sealed) {
     const rim = new Mesh(ringSectorGeometry(TOWER.ringInner - 0.06, TOWER.ringInner, TOWER.ringThick + 0.06, 0, PI * 2, false, b.curve * 2), ghostMat);
     rim.noAO = true;
     v.group.add(rim);
@@ -375,10 +405,12 @@ function applyMaterialDetail(): void {
   const det = look.detailed;
   setProps(safeMat, { clearcoat: det ? 0.5 : 0, clearcoatRoughness: 0.28, roughness: det ? 0.34 : 0.35, map: det ? grainTex : null });
   setProps(dangerMat, { clearcoat: det ? 0.4 : 0, clearcoatRoughness: 0.35 });
+  setProps(lipMat, { clearcoat: det ? 0.5 : 0, clearcoatRoughness: 0.28 });
+  setProps(towerBaseMat, { clearcoat: det ? 0.5 : 0, clearcoatRoughness: 0.28 });
   setProps(ballMat, { clearcoat: det ? 1 : 0, clearcoatRoughness: 0.08, roughness: det ? 0.2 : 0.25 });
   setProps(pillarMat, { map: det ? fluteTex : null, clearcoat: det ? 0.3 : 0, clearcoatRoughness: 0.4 });
   setProps(baseMat, { clearcoat: det ? 0.5 : 0, clearcoatRoughness: 0.25 });
-  envFor(0.22, safeMat); envFor(0.18, dangerMat); envFor(0.6, ballMat); envFor(0.25, pillarMat); envFor(0.25, baseMat);
+  envFor(0.22, safeMat); envFor(0.22, lipMat); envFor(0.22, towerBaseMat); envFor(0.18, dangerMat); envFor(0.6, ballMat); envFor(0.25, pillarMat); envFor(0.25, baseMat);
   // reflections replace part of the hemisphere fill so overall exposure holds
   fill.intensity = look.reflections ? 0.62 : 0.85;
 }
@@ -394,24 +426,55 @@ export function applyTheme(t: Theme): void {
   (scene.fog as Fog).color.set(t.fog);
   pillarMat.color.set(t.pillar);
   baseMat.color.set(pick("base"));
-  ballMat.color.set(pick("ball"));
+  applyBall();
   ballLight.color.set(pick("accent"));
   const safeColor = highContrast ? "#ffffff" : pick("safe");
   const dangerColor = highContrast ? "#ff2020" : pick("danger");
-  if (safeMat) { safeMat.dispose(); dangerMat?.dispose(); stripeTex?.dispose(); ghostMat?.dispose(); }
+  if (safeMat) { safeMat.dispose(); dangerMat?.dispose(); stripeTex?.dispose(); ghostMat?.dispose(); lipMat?.dispose(); towerBaseMat?.dispose(); }
   const kind = matKind || "lambert";
   safeMat = litMaterial(kind, { color: safeColor, roughness: 0.35, metalness: 0.2, emissive: t.safeEmissive || "#000000", emissiveIntensity: 1 });
+  lipMat = litMaterial(kind, { color: highContrast ? "#9ff" : pick("accent"), roughness: 0.35, metalness: 0.2, emissive: pick("accent"), emissiveIntensity: 0.25 });
+  towerBaseMat = litMaterial(kind, { color: pick("base"), roughness: 0.35, metalness: 0.2, emissive: pick("base"), emissiveIntensity: 0.3 });
   stripeTex = stripeTexture(dangerColor, highContrast);
   dangerMat = litMaterial(kind, { color: dangerColor, roughness: 0.5, metalness: 0.05, map: stripeTex });
   ghostMat = new MeshBasicMaterial({ color: pick("accent"), transparent: true, opacity: 0.8 });
   ghostMat.color.multiplyScalar(1.5); // HDR rim: the only ring element bright enough to bloom
   applyMaterialDetail();
   markerMat.color.set(pick("accent"));
+  ghostRingMat.color.set(pick("accent"));
   trailMat.color.set(pick("accent"));
   renderer.toneMappingExposure = t.id === "dawn" ? 0.95 : 1.05;
   for (const v of ringByIndex.values()) v.index = -2;
   lastRestRing = -99;
 }
+// the chosen ball look (cosmetic): its colour over the theme's, and its pattern
+let ballLook: { color: string | null; pattern: string } = { color: null, pattern: "plain" };
+let ballTex: CanvasTexture | null = null;
+function applyBall(): void {
+  if (!theme) return;
+  const themed = ((cvd && cvdPatch.ball) || theme.ball) as string;
+  ballMat.color.set(ballLook.color ?? themed);
+  ballTex?.dispose();
+  ballTex = ballPatternTexture(ballLook.pattern);
+  (ballMat as unknown as { map: Texture | null }).map = ballTex;
+  (ballMat as unknown as { needsUpdate: boolean }).needsUpdate = true;
+}
+/** The player's ball look (progress: BALLS), applied over every theme. */
+export function setBall(color: string | null, pattern: string): void {
+  if (ballLook.color === color && ballLook.pattern === pattern) return;
+  ballLook = { color, pattern };
+  applyBall();
+}
+// the best-drop ghost: a faint ring marking the deepest ring a fall on this seed reached
+const ghostRingMat = new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4, side: DoubleSide, depthWrite: false });
+const ghostRing = new Mesh(new RingGeometry(TOWER.ringOuter + 0.18, TOWER.ringOuter + 0.4, 48), ghostRingMat);
+ghostRing.rotation.x = -PI / 2;
+ghostRing.noAO = true;
+ghostRing.visible = false;
+scene.add(ghostRing);
+let ghostDepth: number | null = null;
+/** Marks the best depth (rings passed) from earlier falls on this seed, or clears it. */
+export function setGhost(depth: number | null): void { ghostDepth = depth != null && depth > 0 ? depth : null; }
 export function setPalette(on: boolean, patch: Partial<Theme>): void {
   cvdPatch = patch;
   if (on === cvd) return;
@@ -433,9 +496,9 @@ export function setLayers(layers: Layer[]): void {
 }
 
 /** render.js syncRings: the visible ring window around the ball. */
-function syncRings(ballSimY: number, restRing: number, towerAngle: number, tick: number): void {
-  const lo = Math.max(0, Math.floor(ballSimY) - TOWER.visibleAbove);
-  const hi = Math.min(layerCount - 1, Math.floor(ballSimY) + TOWER.visibleBelow);
+function syncRings({ ballY, restRing, passedRing, towerAngle, tick }: View): void {
+  const lo = Math.max(0, Math.floor(ballY) - TOWER.visibleAbove);
+  const hi = Math.min(layerCount - 1, Math.floor(ballY) + TOWER.visibleBelow);
   for (const [idx, v] of ringByIndex) {
     if (idx < lo || idx > hi) { clearRingView(v); v.index = -1; ringByIndex.delete(idx); ringPool.push(v); }
   }
@@ -454,6 +517,7 @@ function syncRings(ballSimY: number, restRing: number, towerAngle: number, tick:
     }
     v.group.position.y = -i;
     v.group.rotation.y = -worldOff;
+    v.group.visible = !layer.sealed || i > passedRing;
   }
   lastRestRing = restRing;
 }
@@ -469,6 +533,8 @@ export function handleEvent(ev: SimEvent | null): void {
   } else if (ev.type === "smash") {
     spawn(shardPool, bx, by, bz, few ? 16 : 60, 3.2, 2.2);
     if (!reducedMotion) shake = 0.45;
+  } else if (ev.type === "bounce") {
+    spawn(puffPool, bx, by, bz, few ? 6 : 16, 1.4, 1.6);
   } else if (ev.type === "terminal") {
     if (ev.reason === "danger-sector") { spawn(shardPool, bx, by, bz, 80, 3.5, 2.5); if (!reducedMotion) shake = 0.6; }
     if (ev.reason === "completed") spawn(puffPool, bx, by, bz, 90, 2.5, 3.0);
@@ -612,11 +678,13 @@ export function update(view: View, dt: number, w: number, h: number): void {
   marker.position.set(0, -view.restRing + 0.011, TOWER.ballOrbit);
   marker.visible = view.phase !== "terminal";
   if (!reducedMotion) {
-    const s = 1 + Math.sin(ms * 0.006) * 0.08;
+    const s = (view.smashReady ? 1.35 : 1) + Math.sin(ms * (view.smashReady ? 0.016 : 0.006)) * (view.smashReady ? 0.14 : 0.08);
     marker.scale.set(s, s, 1);
   }
 
-  syncRings(view.ballY, view.restRing, view.towerAngle, view.tick);
+  syncRings(view);
+  ghostRing.visible = ghostDepth !== null && view.phase !== "terminal";
+  if (ghostDepth !== null) ghostRing.position.set(0, -Math.min(ghostDepth, layerCount) + 0.07, 0);
 
   if (view.phase === "falling" && !reducedMotion) {
     trailPos[trailHead * 3] = ball.position.x;

@@ -1,0 +1,48 @@
+# viewport 1440x900@1
+until 600 Spiral Drop
+frames 30
+click =Challenges
+until 120 Constrained goals
+frames 10
+save ch-list
+click The Long Drop
+until 120 =Start
+frames 10
+save ch-setup
+click =Start
+until 300 =3
+frames 200
+save ch-a
+hold ArrowRight
+frames 120
+release ArrowRight
+save ch-b
+hold ArrowLeft
+frames 200
+release ArrowLeft
+until 3000 Score breakdown
+save ch-res
+click ← Menu
+until 120 Daily Drop
+click =Challenges
+until 120 Constrained goals
+click Tower Chain
+until 120 =Start
+click =Start
+until 300 =3
+frames 200
+save chain-a
+hold ArrowRight
+frames 200
+release ArrowRight
+save chain-b
+hold ArrowLeft
+frames 300
+release ArrowLeft
+frames 200
+save chain-c
+until 3000 Score breakdown
+save chain-res
+click ← Menu
+until 120 Daily Drop
+save menu-end

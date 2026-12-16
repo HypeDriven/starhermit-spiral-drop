@@ -12,15 +12,15 @@ import * as progressMod from "../src/progress.js";
 loadClassic("src/rules.js");
 loadClassic("src/content.js");
 
-export interface Layer { offset: number; gapCenter: number; gapWidth: number; danger: [number, number][]; drift: number }
+export interface Layer { offset: number; gapCenter: number; gapWidth: number; danger: [number, number][]; drift: number; sealed?: boolean; lip?: boolean; base?: boolean }
 export interface Params {
   layers: number; gapWidth: number; dangerProb: number; dangerArc: number; dangerExtraProb?: number;
-  driftProb: number; driftSpeed: number; comboEvery: number;
+  driftProb: number; driftSpeed: number; comboEvery: number; lipEvery?: number; towers?: number;
 }
 export interface Content {
-  id: string; version?: number; seed: string; name?: string; params: Params; theme?: string; mechanics?: { smashStreak: number };
+  id: string; version?: number; seed: string; name?: string; params: Params; theme?: string; mechanics?: { smashStreak: number; rimBounce?: boolean };
   parTicks?: number; moveLimitTicks?: number; timeLimitTicks?: number; index?: number; mastery?: boolean; day?: string;
-  description?: string; practice?: string; brief?: string; goal?: { type: string; ticks?: number };
+  description?: string; practice?: string; reward?: string; weekend?: string; brief?: string; goal?: { type: string; ticks?: number };
 }
 export interface Lesson extends Content { name: string; brief: string; goal: { type: string; ticks?: number } }
 export interface Theme {
@@ -28,13 +28,13 @@ export interface Theme {
   danger: string; accent: string; ball: string; base: string;
 }
 export interface Config {
-  contentId: string; contentVersion: number; seed: string; mode: string; layers: Layer[]; mechanics: { smashStreak: number };
+  contentId: string; contentVersion: number; seed: string; mode: string; layers: Layer[]; mechanics: { smashStreak: number; rimBounce?: boolean };
   moveLimitTicks: number; timeLimitTicks: number; parTicks: number; allowUndo: boolean;
 }
-export interface SimEvent { type: string; layer?: number; streak?: number; falls?: number; precision?: boolean; reason?: string; quality?: number; dir?: number }
+export interface SimEvent { type: string; layer?: number; streak?: number; falls?: number; precision?: boolean; reason?: string; quality?: number; dir?: number; sealed?: boolean; base?: boolean; lip?: boolean }
 export interface Command { type: string; dir?: number; id?: string; tick?: number }
-export interface Stats { moves: number; rotationTicks: number; invalidActions: number; undos: number; layersPassed: number; bestFall: number; smashes: number }
-export interface ScoreParts { layers: number; combo: number; precision: number; smash: number; completion: number; timeBonus: number }
+export interface Stats { moves: number; rotationTicks: number; invalidActions: number; undos: number; layersPassed: number; bestFall: number; smashes: number; towers?: number; rimBounces?: number }
+export interface ScoreParts { layers: number; combo: number; precision: number; smash: number; completion: number; timeBonus: number; towers?: number }
 export interface State {
   config: Config; tick: number; phase: "rest" | "falling" | "resolving" | "terminal"; towerAngle: number; rotating: number;
   ball: { layer: number; y: number; vy: number }; streak: number; score: ScoreParts; stats: Stats;
@@ -61,6 +61,7 @@ interface ContentApi {
   CHALLENGES: Content[]; LESSONS: Lesson[];
   journeyStages(): Content[];
   dailyFor(d: Date): Content;
+  weekendFor(d: Date): Content | null;
   makeLayers(seed: string, p: Params): Layer[];
   toConfig(c: Content, o: { mode: string; allowUndo?: boolean }): Config;
   themeById(id: string): Theme;
@@ -68,12 +69,15 @@ interface ContentApi {
 export interface Progress {
   stages: Record<string, { stars: number; score: number }>; lessons: Record<string, boolean>; achievements: Record<string, number>;
   lifetimeLayers: number; dailyStreak: { last: string | null; count: number }; bestScores: Record<string, number>; nextStage: number;
+  balls: Record<string, number>; ball: string; bestDepth: Record<string, number>;
 }
 export interface Save { v: number; progress: Progress; telemetry: Record<string, number> }
 export interface Options { captions: boolean; cvdPalette: boolean; leftHanded: boolean; holdToRotate: boolean }
 export interface Achievement { key: string; name: string; desc: string }
+export interface Ball { id: string; name: string; desc: string; color: string | null; pattern: string; layers?: number; event?: boolean }
 interface ProgressApi {
-  ACHIEVEMENTS: Achievement[];
+  ACHIEVEMENTS: Achievement[]; BALLS: Ball[]; DEFAULT_BALL: string;
+  unlockedBalls(p: Progress): string[]; activeBall(p: Progress): string;
   emptySave(): Save; normalize(raw: unknown): Save; mergeSave(remote: unknown, local: unknown): Save; sameSave(a: unknown, b: unknown): boolean;
   readForeign(text: string): { save: Save; options: Partial<Options> } | null;
   DEFAULT_OPTIONS: Options; OPTION_KEYS: (keyof Options)[]; BROWSER_KEYS: string[];
@@ -81,7 +85,7 @@ interface ProgressApi {
   dayKey(ms: number): string;
   applyRun(p: Progress, run: {
     mode: string; content: Content; state: State; won: boolean; total: number; lessonGoalMet: boolean; lesson: Lesson | null; nowMs: number; now: number;
-  }, stages: Content[]): { stars: number | null; nextIndex: number | null; newly: Achievement[]; lessonDone: boolean };
+  }, stages: Content[]): { stars: number | null; nextIndex: number | null; newly: Achievement[]; lessonDone: boolean; newBalls: Ball[] };
 }
 
 const g = globalThis as unknown as { SpiralRules: RulesApi; SpiralContent: ContentApi };

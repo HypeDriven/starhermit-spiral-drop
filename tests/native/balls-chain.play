@@ -1,0 +1,46 @@
+# Hand-written: the Balls screen (a fresh player has only Pearl; the rest are locked behind depth and the weekend),
+# the Challenges list with the Weekend Tower card and the Tower Chain (its setup rules, then the run's tower chip),
+# and Learn's lesson 7 (rest lips).
+# viewport 1280x800@1
+until 600 Spiral Drop
+frames 30
+click =Balls
+until 120 A look is only a coat of paint
+frames 10
+expect Pearl
+expect Locked — 60 more layers
+expect Locked — Weekend Tower
+save balls
+click ← Back
+until 120 Daily Drop
+frames 10
+click =Challenges
+until 120 Constrained goals
+frames 10
+expect Weekend Tower
+expect Tower Chain
+save challenges
+click Tower Chain
+until 120 =Start
+frames 10
+expect Each tower base banks a bonus
+expect Pale rest lips hold the ball safely
+click =Start
+until 300 =3
+frames 200
+expect Tower 1 / 4
+save chain-hud
+key Escape 1
+until 60 =Resume
+frames 10
+click =Leave round
+until 120 Daily Drop
+frames 10
+click =Learn to Play
+until 120 One rule at a time
+frames 10
+click 7. Rest Lips
+until 120 =Start
+frames 10
+expect A pale rest lip holds the ball safely
+save lesson-lip

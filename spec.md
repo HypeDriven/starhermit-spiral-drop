@@ -1,6 +1,6 @@
 # Spiral Drop — Product and Game Specification
 
-**Document status:** running specification of the game as built: a StarHermit engine script game (engine 1.55.0, host API 1.55, `engine.minor=55`).
+**Document status:** running specification of the game as built: a StarHermit engine script game (engine 1.62.0, host API 1.62, `engine.minor=62`).
 **Game index:** 45  
 **Genre:** Rotation action puzzle  
 **Players:** 1 player; optional asynchronous score comparison  
@@ -35,15 +35,15 @@ The repeated loop is: **rotate the tower, align a safe gap, let the ball fall, a
 
 ### Scoring and victory
 
-Score descended layers, uninterrupted drops, and precision landings. Results show a component breakdown rather than one unexplained total. Store integers for score and simulation units; format values only in presentation. Ties use, in order: primary objective completion, fewer invalid actions, lower authoritative elapsed time, then stable session identifier.
+Score descended layers, uninterrupted drops, and precision landings (and, in a chain of short towers, each tower base reached). A smash through a danger sector or sealed ring pays 50. Results show a component breakdown rather than one unexplained total. Store integers for score and simulation units; format values only in presentation. Ties use, in order: primary objective completion, fewer invalid actions, lower authoritative elapsed time, then stable session identifier.
 
 ### Modes
 
-- **Learn:** interactive lessons introduce one rule at a time and require the player to perform the action.
+- **Learn:** seven interactive lessons introduce controls and mechanics. Rest Lips teaches landing on a pale lip with a charged ball, lining up the next gap and dropping on with the charge kept. Sealed Rings teaches how to charge a smash through three aligned gaps and break a solid striped ring. An uncharged ball stops on contact and the player can retry.
 - **Journey:** authored progression with gradually combined mechanics and periodic mastery stages.
 - **Daily:** one shared seed and ruleset per UTC day, synchronized to platform time.
 - **Practice:** selectable difficulty, restart, undo where rules permit, and no effect on competitive rating.
-- **Challenge:** constrained goals such as move limits, speed targets, altered layouts, or restricted tools.
+- **Challenge:** constrained goals such as move limits, speed targets, altered layouts, or restricted tools. Tower Chain is four short towers in a row scored as one run. The Weekend Tower is a limited run on UTC Saturday and Sunday (one shared seed per weekend, named for its Saturday) that awards the Aurora ball for reaching its base; outside the weekend its card shows when it opens.
 - **Score chase:** asynchronous global and friends comparisons using validated seeds and rulesets.
 
 ### Difficulty and content generation
@@ -53,6 +53,18 @@ Score descended layers, uninterrupted drops, and precision landings. Results sho
 - Difficulty is measured from solution depth, branching factor, time pressure, motor precision, hidden information, and recovery options—not merely larger numbers.
 - Introduce one new concept in isolation, combine it with one known concept, then test mastery before adding another.
 - Daily seeds are immutable after publication. If content is defective, mark the day excluded from ranking rather than silently replacing it.
+
+### Rings, lips, chains, balls and the ghost
+
+All of these are opt-in per content (layer flags and `params`), so layouts without them, and their replays, are unchanged; the rules version stays 1.
+
+- **Rim bounce** (`mechanics.rimBounce`: the Breaker challenge and the Weekend Tower): a charged ball that clips the safe rim just outside a gap (0.14 rad) bounces up, loses its smash charge and stays airborne, so the player still rotates for the gap; the next contact is an ordinary landing. The setup lists the rule; the bounce shows dust and the caption “Rim bounce — charge lost”.
+- **Rest lip** (`lip: true`; `params.lipEvery`: Journey tiers 4–5, The Long Drop, the Weekend Tower, Lesson 7): a ring with no danger sectors, drawn in the theme's accent colour with a raised outer collar (readable without colour). A ball landing on it rests safely and keeps its smash charge, so the player can wait for the next gap. A lip never bounces the ball.
+- **Rings that spin themselves** (`drift`): a ring turns on its own, in either direction, whatever the tower does (Journey tiers 4–5, Drift Storm, the Daily). The setup says so when any ring turns.
+- **Short towers** (`params.towers`, `base: true`): a chain of brief towers; each tower but the last ends in a base ring (a wide-gapped lip drawn in the theme's base colour). The first arrival at a base banks 40 points (a “Tower bases” row in the results) whether the ball lands or drops through, the HUD shows “Tower n / m”, and the whole chain is one run, one score and one replay.
+- **Earned balls** (`BALLS` in `src/progress.js`): Pearl (the theme's own ball), Cinder, Candy Stripe, Polka and Checker unlock at 0, 60, 200, 500 and 1000 layers descended over all runs; each has a pattern (plain, stripes, dots, checks, bands) so a look reads without colour. The Balls screen (title) shows the status of each and selects the one in use; a locked choice falls back to Pearl. Looks are cosmetic only.
+- **Event ball:** the Weekend Tower's Aurora ball is earned by reaching that tower's base and kept for good.
+- **Best-drop ghost:** the deepest ring reached on a seed (Journey stage, Daily, Challenge, Weekend Tower) is kept in the save (`bestDepth`, merged by the larger value; day seeds keep the newest 30) and shows as a faint ring around the tower at that depth on the next run of the seed. Practice and Learn keep none.
 
 ### Game-state model
 
@@ -64,8 +76,8 @@ Every transition has one owner and an explicit reason. Backgrounding pauses solo
 
 ### Implementation
 
-- `starhermit.txt` declares an engine script game: `engine.entry=native/main.ts`, `engine.version=1.55.0`, `engine.minor=55`, capabilities `platform,storage,clipboard`, the keyboard actions (`control.*`) and gamepad defaults (`engine.gamepad.*`), and `server=score-script.js`. Browsers open `index.html`, the loader `npm run package` (`starhermit package --web .`) writes with the file index `starhermit-files.json`; both are committed and regenerated after every change.
-- The rules (`src/rules.js`: the 60 Hz deterministic simulation, commands, scoring, hints, replay envelopes) and content (`src/content.js`: five themes, the seeded layer generator, the 40 Journey stages, the Daily, three Practice presets, six Challenges, five lessons) are the browser build's UMD scripts, unchanged, loaded with `loadClassic`; `server.js` (local dev server and replay validator) and the node tests share them.
+- `starhermit.txt` declares an engine script game: `engine.entry=native/main.ts`, `engine.version=1.62.0`, `engine.minor=62`, capabilities `platform,storage,clipboard`, the keyboard actions (`control.*`) and gamepad defaults (`engine.gamepad.*`), and `server=score-script.js`. Browsers open `index.html`, the loader `npm run package` (`starhermit package --web .`) writes with the file index `starhermit-files.json`; both are committed and regenerated after every change.
+- The rules (`src/rules.js`: the 60 Hz deterministic simulation, commands, scoring, hints, replay envelopes) and content (`src/content.js`: five themes, the seeded layer generator, the 40 Journey stages, the Daily, three Practice presets, six Challenges, six lessons) are UMD scripts loaded with `loadClassic`; `server.js` (local dev server and replay validator) and the node tests share them.
 - `native/main.ts` is the session state machine (title → setup → countdown → active ⇄ paused → results, plus replay), input, progression and lifecycle; `native/screens.ts` the HUD and every panel (`starhermit:ui`); `native/render.ts` the tower (`starhermit:scene`); `native/audio.ts` sound (`starhermit:audio`); `native/platform.ts` saves, options and the platform; `native/quality.ts` the graphics budgets per quality tier; `native/style.ts` the look (`tools/ui-style.css` → `assets/ui-style.json` with `npm run css`); `native/i18n.ts` the language. `src/progress.js` is the pure save model and the progression rules (merges, the old cloud doc, achievements, stars, streaks, bests); `src/lang.js` the translation lookup over `src/strings.js`.
 - **Time** is the runtime's fixed steps at 60 Hz, one rules tick a step. Each step applies the rotation held at that step (keys, pad, the round buttons or a drag) as `rotateStart` / `rotateStop` commands, then runs the tick. While a landing resolves (4 ticks) rotation changes wait for the next step instead of being refused. The countdown (“3”, “2”, “1”, “Drop!” 700 ms apart, play 550 ms after “Drop!”), the drag's 130 ms idle stop, captions (1.6 s) and toasts (2.6 s) count the same steps, so slow frames, pauses and a hidden window never change a run, and play scripts replay exactly. The tower is drawn between the last two steps (the runtime's interpolation), as the browser build drew it with its accumulator's alpha. Behind the menus an attract tower spins and drops every other step (the old 33 ms interval).
 
@@ -98,7 +110,7 @@ The authored clips (`sfx/*.opus`) play per rules event (rotate, drop, pass, land
 
 ### Saves and platform
 
-- The save (`saves`, schema 1, device and cloud) is `{ v, progress, telemetry }`; two devices' saves merge with the browser build's `mergeProgress` (more stars and higher scores, unions with the earliest unlock, the later daily streak) and the larger telemetry counters. The browser build's cloud slot (`game:<slug>`, `{ settings, progress, telemetry, savedAt }`) shows as a foreign save: its progress is merged, its captions / palette / handedness / hold options adopted unless set here since, and it is replaced once. The old settings-KV keys are read the same way, then removed.
+- The save (`saves`, schema 1, device and cloud) is `{ v, progress, telemetry }` (progress also holds `balls`, the chosen `ball` and `bestDepth`); two devices' saves merge with the browser build's `mergeProgress` (more stars and higher scores, unions with the earliest unlock, the larger best depths, the later daily streak) and the larger telemetry counters. The browser build's cloud slot (`game:<slug>`, `{ settings, progress, telemetry, savedAt }`) shows as a foreign save: its progress is merged, its captions / palette / handedness / hold options adopted unless set here since, and it is replaced once. The old settings-KV keys are read the same way, then removed.
 - Signed in, every finished Journey, Daily or Challenge run (won or lost) posts its total through `score-script.js` (a practice session whose socket sends `{ type: 'result', scores: { 'high-score': total } }`; the script range-checks 0–1,000,000) and the results show posting / rank / posted / not posted. Practice and Learn post nothing; guests post nothing. The Daily's UTC day comes from the platform clock (`serverNow()`), else the device's. The title offers Sign in with StarHermit (guests) and Invite a friend (copies the invite link).
 - A hidden window pauses an active run or its countdown (resuming restarts the countdown) and silences the pads; signing out shows a toast and play continues locally.
 
@@ -108,7 +120,7 @@ Every player-facing string is drawn through `T()` from `assets/strings.json` (th
 
 ### Checks
 
-- `npm test`: `tests/run-tests.js` (33 rules and content tests), `tests/progress.test.mjs` (merges, the old cloud doc, progression rules), `tests/i18n.test.mjs` (every key in every locale, placeholders, no unused rows), then `tests/native.mjs`: the web index is current, `tsc` (no skipLibCheck), `starhermit check .` with zero warnings, and the play scripts as signed-out render checks — `journey-keys` (Journey 1–4 by keys from the bot's plans with exact totals, the replay, the map), `lesson-phone` (DPR-3 phone by finger: lesson 1's rotation goal, lesson 2, pause, then a run turned only by swipes), `challenge-landscape` (Minimal Touch at 844×390@3, Scores, How to Play), `practice-menus` (lesson 4's hint and undo, Practice's pause / Settings / Help / Restart / Leave, the erase confirmation) and today's Daily (`.daily.play`, generated at test time).
+- `npm test`: `tests/run-tests.js` (rules and content tests, among them rest lips, tower chains, spinning rings and the weekend tower), `tests/progress.test.mjs` (merges, the old cloud doc, progression rules), `tests/i18n.test.mjs` (every key in every locale, placeholders, no unused rows), then `tests/native.mjs`: the web index is current, `tsc` (no skipLibCheck), `starhermit check .` with zero warnings, and the play scripts as signed-out render checks — `balls-chain` (the Balls screen, the Challenges list with the Weekend Tower and Tower Chain, the chain's HUD, lesson 7), `journey-keys` (Journey 1–4 by keys from the bot's plans with exact totals, the replay, the map), `lesson-phone` (DPR-3 phone by finger: lesson 1's rotation goal, lesson 2, pause, then a run turned only by swipes), `challenge-landscape` (Minimal Touch at 844×390@3, Scores, How to Play), `practice-menus` (lesson 4's hint and undo, Practice's pause / Settings / Help / Restart / Leave, the erase confirmation) and today's Daily (`.daily.play`, generated at test time).
 - `tools/gen-plays.mjs` writes the scripts from `tools/bot.mjs` (a planning bot that plays the rules on the client's fixed steps); the first active step comes 159 frames after the `until =3` line on the render check.
 - `npm run test:browser` (`tools/browser-play.mjs`) plays the packaged loader in Chrome on the GPU at desktop (Journey 1–2 by held keys, pause), phone (lesson 2 by a held finger on a rotate button, a retry turned by drags, pause) and landscape (Journey 1 by finger, Scores), failing on console errors or warnings.
 
@@ -138,9 +150,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 Cosmetic particle emitters use native GPU particles with automatic CPU fallback on devices or graphics tiers without GPU particle support.
 
-## Engine 1.55.0
+## Engine 1.62.0
 
-Browser play uses the WebGPU-only StarHermit 1.55.0 web runtime. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses the StarHermit 1.62.0 runtime. Engine Options provides Auto and Custom graphics. Auto uses GPU frame timings in browsers that expose WebGPU timestamps. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 The help screen replays through retained native UI while its contents, options, layout and key bindings are unchanged.
 
@@ -152,4 +164,4 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
-On engine 1.55.0 (host API minor 55), slow devices get the engine's resolution and quality budget at the lowest graphics levels.
+Slow devices get the engine’s resolution and quality budget at the lowest graphics levels. Engine 1.62.0 stabilizes its start-up benchmark and caps known low-throughput mobile GPUs.

@@ -1,0 +1,73 @@
+# viewport 1280x720@1
+until 600 Spiral Drop
+frames 30
+save title
+click =Daily Drop
+until 120 =Start
+save daily-menu
+click =Start
+until 300 =3
+frames 100
+save daily-idle
+hold ArrowRight
+until 3000 Score breakdown
+release ArrowRight
+save daily-res
+click =Retry
+until 300 =3
+frames 100
+save daily-retry
+hold ArrowLeft
+until 3000 Score breakdown
+release ArrowLeft
+save daily-res2
+click ← Menu
+until 120 Daily Drop
+click =Practice
+until 120 Never affects ratings
+save practice-menu
+click Standard
+until 120 =Start
+click =Start
+until 300 =3
+key KeyH 1
+frames 30
+save std-hint
+hold ArrowRight
+frames 400
+save std-mid
+until 4000 Score breakdown
+release ArrowRight
+save std-res
+click =Retry
+until 300 =3
+hold ArrowLeft
+until 4000 Score breakdown
+release ArrowLeft
+save std-res2
+click ← Menu
+until 120 Daily Drop
+click =Balls
+until 120 A look is only a coat of paint
+save balls
+click ← Back
+until 120 Daily Drop
+click ▶ Play — start the Journey
+until 120 =Start
+save j-setup
+click =Start
+until 300 =3
+hold ArrowRight
+frames 300
+save j1-mid
+until 3000 Score breakdown
+release ArrowRight
+save j1-res
+click Next
+until 300 =3
+hold ArrowRight
+frames 300
+save j2-mid
+until 3000 Score breakdown
+release ArrowRight
+save j2-res

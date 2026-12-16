@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { codeKeys, audit } from './i18n-common.mjs';
-import { ACHIEVEMENTS } from '../src/progress.js';
+import { ACHIEVEMENTS, BALLS } from '../src/progress.js';
 
 const ROOT = new URL('../', import.meta.url);
 const TABLES = JSON.parse(readFileSync(new URL('assets/strings.json', ROOT), 'utf8'));
@@ -25,6 +25,9 @@ function usedKeys() {
   C.CHALLENGES.forEach((c) => { keys.add(c.name); keys.add(c.description); });
   C.LESSONS.forEach((l) => { keys.add(l.name); keys.add(l.brief); });
   for (const a of ACHIEVEMENTS) { keys.add(a.name); keys.add(a.desc); }
+  for (const b of BALLS) { keys.add(b.name); keys.add(b.desc); }
+  const weekend = C.weekendFor(new Date(Date.UTC(2026, 11, 5, 12)));
+  keys.add(weekend.name); keys.add(weekend.description);
   keys.delete('Spiral Drop');
   return [...keys].sort();
 }

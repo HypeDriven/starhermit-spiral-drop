@@ -119,3 +119,55 @@ test('lessons: the rotation goal or reaching the base', () => {
   assert.ok(P.applyRun(p, { mode: 'practice', content: { id: 'practice-calm-1', params: {} }, state: s, won: false, total: 0, lessonGoalMet: false, lesson: null, nowMs: 0, now: 1 }, stages)
     .newly.some((a) => a.key === 'long_haul'));
 });
+
+test('ball looks: depth milestones, the weekend reward, the chosen look, and merges', () => {
+  const p = P.emptyProgress();
+  const st = stages[0];
+  const s = { tick: 100, stats: { layersPassed: 1, bestFall: 2 } };
+  p.lifetimeLayers = 59;
+  const run = (content, mode, won) => P.applyRun(p, { mode, content, state: s, won, total: 10, lessonGoalMet: false, lesson: null, nowMs: 0, now: 7 }, stages);
+  assert.deepEqual(P.unlockedBalls(p), ['pearl']);
+  const r1 = run(st, 'journey', false);
+  assert.deepEqual(r1.newBalls.map((b) => b.id), ['cinder']);
+  assert.deepEqual(P.unlockedBalls(p), ['pearl', 'cinder']);
+  assert.equal(run(st, 'journey', false).newBalls.length, 0, 'an unlock is earned once');
+  // the Weekend Tower's look needs a win
+  const wk = C.weekendFor(new Date(Date.UTC(2026, 11, 5, 12)));
+  assert.equal(run(wk, 'challenge', false).newBalls.length, 0);
+  assert.ok(!P.unlockedBalls(p).includes('aurora'));
+  assert.deepEqual(run(wk, 'challenge', true).newBalls.map((b) => b.id), ['aurora']);
+  assert.ok(P.unlockedBalls(p).includes('aurora'));
+  assert.equal(p.bestScores['weekend-2026-12-05'], 10);
+  // the chosen look falls back to the default while it is locked
+  p.ball = 'polka';
+  assert.equal(P.activeBall(p), 'pearl');
+  p.ball = 'aurora';
+  assert.equal(P.activeBall(p), 'aurora');
+  // merges keep every unlock and the chosen look
+  const other = P.emptyProgress();
+  other.balls = { candy: 3 };
+  const m = P.mergeProgress(other, p);
+  assert.deepEqual(Object.keys(m.balls).sort(), ['aurora', 'candy', 'cinder']);
+  assert.equal(m.ball, 'aurora');
+  assert.equal(P.mergeProgress({ ball: 'nonsense' }, null).ball, 'pearl');
+});
+
+test('best-drop ghost: the deepest fall per seed, max-merged, day seeds pruned, practice not kept', () => {
+  const p = P.emptyProgress();
+  const st = stages[0];
+  const fall = (content, mode, depth) => P.applyRun(p, { mode, content, state: { tick: 9, stats: { layersPassed: depth, bestFall: 1 } }, won: false, total: 0, lessonGoalMet: false, lesson: mode === 'learn' ? content : null, nowMs: 0, now: 1 }, stages);
+  fall(st, 'journey', 4);
+  fall(st, 'journey', 2);
+  assert.equal(p.bestDepth[st.seed], 4, 'a shallower fall keeps the deeper mark');
+  fall(st, 'journey', 6);
+  assert.equal(p.bestDepth[st.seed], 6);
+  fall({ id: 'practice-calm-1', seed: 'practice-calm-77', params: {} }, 'practice', 5);
+  fall(Object.assign({}, C.LESSONS[1]), 'learn', 3);
+  assert.deepEqual(Object.keys(p.bestDepth), [st.seed]);
+  for (let d = 1; d <= 40; d++) fall(C.dailyFor(new Date(Date.UTC(2026, 0, d, 12))), 'daily', d);
+  const days = Object.keys(p.bestDepth).filter((k) => k.startsWith('daily:'));
+  assert.equal(days.length, P.DEPTH_DAY_KEEP);
+  assert.ok(days.includes('daily:2026-02-09') && !days.includes('daily:2026-01-01'), 'the oldest days go first');
+  assert.equal(P.mergeProgress({ bestDepth: { a: 3, b: 9 } }, { bestDepth: { a: 7, c: 1 } }).bestDepth.a, 7);
+  assert.deepEqual(P.mergeProgress({ bestDepth: { a: 3, b: 9 } }, { bestDepth: { a: 7, c: 1 } }).bestDepth, { a: 7, b: 9, c: 1 });
+});

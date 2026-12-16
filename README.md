@@ -3,9 +3,10 @@
 **[▶ Play Spiral Drop on StarHermit](https://dashboard.starhermit.com/play/af1071b6-2e02-4e23-89df-4d7a5d1e8b89)**
 
 Rotate a layered tower so a falling ball passes through safe gaps and avoids
-striped danger sectors. Chain drops to charge a smash. Reach the base.
+striped danger sectors. Chain drops to charge a smash. The Sealed Rings lesson
+teaches how to use the charge to break a solid ring.
 
-A StarHermit engine script game (engine 1.24.0, `engine.minor=20`): played
+A StarHermit engine script game (engine 1.62.0, `engine.minor=62`): played
 natively by the StarHermit client and in browsers by the engine's web
 runtime (`index.html` is the loader `npm run package` writes). See `spec.md`
 for the full running specification.
@@ -13,7 +14,7 @@ for the full running specification.
 ## Run
 
 ```
-starhermit .            # the StarHermit runtime (~/sh/runtime/1.24.0/…)
+starhermit .            # the StarHermit 1.62.0 runtime
 npm start               # local static server (server.js) for the web loader
 ```
 

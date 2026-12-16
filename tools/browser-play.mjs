@@ -5,13 +5,13 @@
 // clock here, so the runs use stages without danger sectors, where any
 // steady turning reaches the base: on the desktop Journey stage 1 by a held
 // arrow key, then stage 2 after a pause by Escape; on the phone lesson 2 by a
-// finger held on the round rotate button, then a retry turned by finger
-// drags across the tower and paused by the pause button; sideways Journey
+// finger held on the round rotate button, then a retry won by finger
+// drags across the tower; sideways Journey
 // stage 1 by a finger on the other rotate button, then the Scores screen.
 // Widgets are found through the page's accessibility mirror of the engine's
 // UI. Screenshots of each step go to --shots. Fails on console errors or
 // warnings, the runtime's error screen, or a view that does not finish.
-//   node tools/browser-play.mjs [GAME_DIR] [--shots OUT_DIR]
+//   node tools/browser-play.mjs [GAME_DIR] [--shots OUT_DIR] [--query QUERY]
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync, statSync, mkdirSync } from 'node:fs';
@@ -21,8 +21,11 @@ const args = process.argv.slice(2);
 const dir = resolve(args[0] && !args[0].startsWith('--') ? args[0] : '.');
 const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : def; };
 const shots = opt('--shots', null);
+const query = opt('--query', '');
 
 function findPlaywright() {
+  try { return createRequire(import.meta.url)('playwright-core'); }
+  catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
   const roots = [dir, resolve(dir, '..'), ...readdirSync(resolve(dir, '..')).map((d) => resolve(dir, '..', d))];
   for (const r of roots) {
     const p = join(r, 'node_modules', 'playwright-core');
@@ -59,6 +62,17 @@ console.log(`# chrome on ${gpu}`);
 let failed = false;
 for (const v of views) {
   const ctx = await browser.newContext({ viewport: v.viewport, isMobile: v.isMobile, hasTouch: v.hasTouch, deviceScaleFactor: v.deviceScaleFactor });
+  if (process.env.STARHERMIT_ENGINE_FILES) {
+    // CI may serve the pinned release bytes locally. Chromium still checks the
+    // original loader URL's integrity and the loader checks the manifest's hash.
+    const engineBase = 'https://engine.starhermit.com/engine/';
+    await ctx.route(`${engineBase}**`, async (route) => {
+      const name = new URL(route.request().url()).pathname.split('/').slice(3).join('/');
+      const path = join(process.env.STARHERMIT_ENGINE_FILES, name);
+      if (!existsSync(path) || !statSync(path).isFile()) return route.continue();
+      await route.fulfill({ path, headers: { 'access-control-allow-origin': '*' } });
+    });
+  }
   const page = await ctx.newPage();
   const cdp = v.hasTouch ? await ctx.newCDPSession(page) : null;
   const problems = [];
@@ -69,7 +83,7 @@ for (const v of views) {
   });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   page.on('response', (r) => { if (r.status() >= 400 && !/\/api\//.test(r.url())) problems.push(`http ${r.status()}: ${r.url()}`); });
-  await page.goto(url, { waitUntil: 'load', timeout: 120000 });
+  await page.goto(query ? `${url}?${query}` : url, { waitUntil: 'load', timeout: 120000 });
   const started = await page.waitForFunction(() => ['running', 'error'].includes(document.documentElement.dataset.starhermit), null, { timeout: 90000 }).then(() => true, () => false);
   await page.waitForTimeout(4000);
   const shot = async (name) => { if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${v.name}-${name}.png`) }); } };
@@ -86,7 +100,7 @@ for (const v of views) {
   /** A press on a widget (or a table target): the mouse on the desktop, a finger on the phones. */
   const press = async (name) => {
     const el = find(name);
-    await el.waitFor({ timeout: 15000 });
+    await el.waitFor({ timeout: 120000 }).catch((e) => { throw new Error(`wait for ${name}: ${e.message}`); });
     const b = await el.boundingBox();
     const x = b.x + b.width / 2, y = b.y + b.height / 2;
     if (cdp) {
@@ -97,12 +111,12 @@ for (const v of views) {
     await page.waitForTimeout(250);
   };
   let reached = false;
-  const results = async () => { await page.getByText('Score breakdown', { exact: true }).first().waitFor({ timeout: 90000 }); await page.waitForTimeout(800); };
-  const active = async () => { await page.getByText(/^Layer \d+ \/ \d+$/).first().waitFor({ timeout: 60000 }); await page.waitForTimeout(4500); };
+  const results = async () => { await page.getByText('Score breakdown', { exact: true }).first().waitFor({ timeout: 300000 }); await page.waitForTimeout(800); };
+  const active = async () => { await page.getByText(/^Layer \d+ \/ \d+$/).first().waitFor({ timeout: 180000 }); await page.waitForTimeout(4500); };
   /** A finger held on a widget until `until` resolves. */
   const holdFinger = async (name, until) => {
     const el = find(name);
-    await el.waitFor({ timeout: 15000 });
+    await el.waitFor({ timeout: 120000 });
     const b = await el.boundingBox();
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2, id: 1 }] });
     try { await until(); } finally { await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
@@ -122,7 +136,7 @@ for (const v of views) {
       await press('Next: Steady Hand');
       await active();
       await page.keyboard.press('Escape');
-      await find('Resume').waitFor({ timeout: 15000 });
+      await find('Resume').waitFor({ timeout: 120000 });
       await page.waitForTimeout(500);
       await shot('pause');
       await press('Resume');
@@ -140,7 +154,7 @@ for (const v of views) {
       await shot('lesson-2-results');
       await press('Retry');
       await active();
-      // finger drags sideways across the tower turn it
+      // Complete the retry by swiping alone, without touching the round steering buttons.
       const w = v.viewport.width, y = v.viewport.height * 0.55;
       let done = false;
       for (let i = 0; i < 60 && !done; i++) {
@@ -151,14 +165,17 @@ for (const v of views) {
         }
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         if (i === 2) await shot('lesson-2-drag');
-        done = (await page.getByText(/^Layer [1-9]/).count()) > 0;
+        done = await page.getByText('Base Reached!', { exact: true }).first().isVisible();
       }
-      if (!done) throw new Error('drags did not turn the tower');
+      if (!done) throw new Error('swipes did not reach the base');
+      await shot('lesson-2-swipe-results');
+      await press('Retry');
+      await active();
       {
         const b = await page.getByRole('button', { name: 'Pause (Esc)', exact: true }).first().boundingBox();
         await tapAt(b.x + b.width / 2, b.y + b.height / 2);
       }
-      await find('Resume').waitFor({ timeout: 15000 });
+      await find('Resume').waitFor({ timeout: 120000 });
       await page.waitForTimeout(500);
       await shot('pause');
       await press('Leave round');

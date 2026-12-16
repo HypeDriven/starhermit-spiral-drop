@@ -1,0 +1,46 @@
+# viewport 1440x900@1
+until 600 Spiral Drop
+frames 30
+save e-title
+click =Balls
+until 120 A look is only a coat of paint
+frames 10
+save e-balls
+click ← Back
+until 120 Daily Drop
+frames 10
+click =Challenges
+until 120 Constrained goals
+frames 10
+save e-challenges
+click Tower Chain
+until 120 =Start
+frames 10
+save e-chain-setup
+click =Start
+until 300 =3
+frames 200
+save e-chain-a
+hold ArrowLeft
+frames 60
+release ArrowLeft
+hold ArrowRight
+frames 90
+release ArrowRight
+frames 60
+save e-chain-b
+hold ArrowLeft
+frames 120
+release ArrowLeft
+frames 100
+save e-chain-c
+hold ArrowRight
+frames 150
+release ArrowRight
+frames 200
+save e-chain-d
+hold ArrowLeft
+frames 200
+release ArrowLeft
+frames 300
+save e-chain-e

@@ -1,0 +1,72 @@
+# viewport 390x844@3
+until 600 Spiral Drop
+frames 30
+touch =Learn to Play
+until 120 One rule at a time
+frames 10
+save l5-list
+touch 5. Smash Through
+until 120 =Start
+frames 10
+save l5-intro
+touch =Start
+until 300 =3
+frames 120
+save l5-a
+repeat 4000 until Score breakdown
+swipe 72% 55% 28% 55% 8
+frames 40
+save l5-p
+swipe 28% 55% 72% 55% 8
+frames 40
+end
+frames 10
+save l5-res
+touch ← Menu
+until 120 Daily Drop
+touch =Learn to Play
+until 120 One rule at a time
+frames 10
+save l7-list
+touch 7. Rest Lips
+until 120 =Start
+frames 10
+save l7-intro
+touch =Start
+until 300 =3
+frames 120
+save l7-a
+repeat 4000 until Score breakdown
+swipe 72% 55% 28% 55% 8
+frames 40
+save l7-p
+swipe 28% 55% 72% 55% 8
+frames 40
+end
+frames 10
+save l7-res
+touch ← Menu
+until 120 Daily Drop
+touch ▶ Play — start the Journey
+until 120 =Start
+frames 10
+save j-intro
+touch =Start
+until 300 =3
+frames 200
+save j-a
+repeat 40 until Score breakdown
+frames 60
+end
+save j-loss-or-play
+repeat 3000 until Score breakdown
+swipe 72% 55% 28% 55% 8
+frames 30
+end
+save j-res
+touch ← Menu
+until 120 Daily Drop
+touch =Balls
+until 120 A look is only a coat of paint
+frames 10
+save balls

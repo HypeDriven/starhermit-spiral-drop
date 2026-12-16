@@ -51,12 +51,41 @@
   var CVD_THEME_PATCH = { danger: '#0072B2', accent: '#E69F00', safe: '#F0E442' };
 
   // ---------- Layer generation (deterministic from seed)
-  // params = { layers, gapWidth, dangerProb, dangerArc, driftProb, driftSpeed, comboEvery }
+  // params = { layers, gapWidth, dangerProb, dangerArc, driftProb, driftSpeed, comboEvery,
+  //             lipEvery?, towers? }
+  //   lipEvery: every Nth ring is a rest lip (no danger sectors; the ball rests there
+  //             safely and keeps its smash charge). Chosen after the layout, from its own
+  //             seed, so a layout without lips is unchanged.
+  //   towers:   a chain of that many short towers of `layers` rings each; every tower but
+  //             the last ends in a base ring (a lip that banks the tower bonus).
   function makeLayers(seed, params) {
     var rng = R.makeRng(R.hashString('layers:' + seed));
     var layers = [];
     var prevGap = rng.range(0, Math.PI * 2);
-    for (var i = 0; i < params.layers; i++) {
+    var towers = params.towers > 1 ? params.towers : 1;
+    var perTower = params.layers;
+    for (var t = 0; t < towers; t++) {
+      if (t > 0) {
+        // the base closing the tower before: a wide-gapped lip
+        prevGap = R.normAngle(prevGap + rng.range(-1.2, 1.2));
+        layers.push({ offset: 0, gapCenter: prevGap, gapWidth: 1.9, danger: [], drift: 0, lip: true, base: true });
+      }
+      appendRings(layers, rng, params, perTower, prevGap);
+      prevGap = layers[layers.length - 1].gapCenter;
+    }
+    if (params.lipEvery > 1) {
+      var lipRng = R.makeRng(R.hashString('lips:' + seed));
+      for (var li = params.lipEvery - 1; li < layers.length - 1; li += params.lipEvery) {
+        if (layers[li].base) continue;
+        layers[li].lip = true;
+        layers[li].danger = [];
+        layers[li].gapCenter = R.normAngle(layers[li].gapCenter + lipRng.range(-1.6, 1.6));
+      }
+    }
+    return layers;
+  }
+  function appendRings(layers, rng, params, count, prevGap) {
+    for (var i = 0; i < count; i++) {
       var gapWidth = params.gapWidth * rng.range(0.9, 1.1);
       var gapCenter;
       // Periodically align gaps into "combo shafts" so uninterrupted drops are possible.
@@ -94,7 +123,6 @@
         drift: drift
       });
     }
-    return layers;
   }
 
   // ---------- Journey: 40 authored stages (8 per theme), one concept at a time
@@ -121,10 +149,12 @@
         driftSpeed: 0.004,
         comboEvery: step >= 4 ? 4 : 0
       };
-      if (tier === 1) { p.gapWidth = 1.5 - 0.07 * (step + 1); p.comboEvery = 4; }
+      // light stripes from the second half of tier 0, so the loop is never risk-free for long
+      if (tier === 0 && step >= 4) { p.dangerProb = 0.1 + 0.06 * (step - 4); p.dangerArc = 0.7; }
+      if (tier === 1) { p.gapWidth = 1.5 - 0.07 * (step + 1); p.comboEvery = 4; p.dangerProb = 0.15 + 0.03 * step; p.dangerArc = 0.75; }
       if (tier === 2) { p.gapWidth = 1.15; p.dangerProb = 0.25 + 0.06 * step; p.dangerArc = 0.8 + 0.06 * step; p.comboEvery = 4; }
-      if (tier === 3) { p.gapWidth = 1.1; p.dangerProb = 0.5; p.driftProb = 0.25 + 0.08 * step; p.dangerExtraProb = 0.2; p.comboEvery = 5; }
-      if (tier === 4) { p.gapWidth = 1.0 - 0.02 * step; p.dangerProb = 0.6; p.dangerArc = 1.1; p.driftProb = 0.45; p.dangerExtraProb = 0.35; p.comboEvery = 5; }
+      if (tier === 3) { p.gapWidth = 1.1; p.dangerProb = 0.5; p.driftProb = 0.25 + 0.08 * step; p.dangerExtraProb = 0.2; p.comboEvery = 5; p.lipEvery = 8; }
+      if (tier === 4) { p.gapWidth = 1.0 - 0.02 * step; p.dangerProb = 0.6; p.dangerArc = 1.1; p.driftProb = 0.45; p.dangerExtraProb = 0.35; p.comboEvery = 5; p.lipEvery = 6; }
       if (mastery) { p.layers += 6; p.dangerProb = Math.min(0.75, p.dangerProb + 0.15); p.gapWidth *= 0.92; }
       stages.push({
         id: 'j' + String(i + 1).padStart(2, '0'),
@@ -174,6 +204,33 @@
     };
   }
 
+  // ---------- Weekend Tower: a limited run on UTC Saturday and Sunday that awards one ball look
+  function utcKey(d) {
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  }
+  // The tower of the weekend `date` falls on (named for its Saturday), or null on a weekday.
+  function weekendFor(date) {
+    var d = date || new Date();
+    var dow = d.getUTCDay();
+    if (dow !== 0 && dow !== 6) return null;
+    var key = utcKey(dow === 6 ? d : new Date(d.getTime() - 86400000));
+    var h = R.hashString('weekend:' + key);
+    return {
+      id: 'weekend-' + key,
+      version: CONTENT_VERSION,
+      name: 'Weekend Tower',
+      description: 'Reach the base of this weekend’s tower to earn the Aurora ball.',
+      weekend: key,
+      theme: THEMES[h % THEMES.length].id,
+      seed: 'weekend:' + key,
+      params: { layers: 18, gapWidth: 1.25, dangerProb: 0.45, dangerArc: 0.95, dangerExtraProb: 0.2, driftProb: 0.25, driftSpeed: 0.004, comboEvery: 4, lipEvery: 6 },
+      mechanics: { smashStreak: 3, rimBounce: true },
+      parTicks: Math.round((18 * 4.2 + 30) * R.TICK_RATE / 4),
+      goals: { type: 'reach-base' },
+      reward: 'aurora'
+    };
+  }
+
   // ---------- Practice presets
   var PRACTICE = [
     { id: 'calm', name: 'Calm', params: { layers: 10, gapWidth: 1.6, dangerProb: 0.15, dangerArc: 0.8, dangerExtraProb: 0, driftProb: 0, driftSpeed: 0.004, comboEvery: 3 } },
@@ -210,14 +267,20 @@
     {
       id: 'c-deep', name: 'The Long Drop', version: CONTENT_VERSION, theme: 'dawn',
       seed: 'challenge-deep', description: 'Forty layers. Endurance and nerve.',
-      params: { layers: 40, gapWidth: 1.2, dangerProb: 0.5, dangerArc: 1.0, dangerExtraProb: 0.25, driftProb: 0.3, driftSpeed: 0.004, comboEvery: 4 },
+      params: { layers: 40, gapWidth: 1.2, dangerProb: 0.5, dangerArc: 1.0, dangerExtraProb: 0.25, driftProb: 0.3, driftSpeed: 0.004, comboEvery: 4, lipEvery: 8 },
+      mechanics: { smashStreak: 3 }
+    },
+    {
+      id: 'c-chain', name: 'Tower Chain', version: CONTENT_VERSION, theme: 'orchard',
+      seed: 'challenge-chain', description: 'Four short towers in a row. Each base banks a bonus; the chain scores as one run.',
+      params: { layers: 5, towers: 4, gapWidth: 1.3, dangerProb: 0.4, dangerArc: 0.9, dangerExtraProb: 0.1, driftProb: 0.15, driftSpeed: 0.004, comboEvery: 3 },
       mechanics: { smashStreak: 3 }
     },
     {
       id: 'c-smash', name: 'Breaker', version: CONTENT_VERSION, theme: 'ember',
       seed: 'challenge-smash', description: 'Danger everywhere — chain drops to smash through.',
       params: { layers: 15, gapWidth: 1.3, dangerProb: 0.85, dangerArc: 1.2, dangerExtraProb: 0.3, driftProb: 0.1, driftSpeed: 0.004, comboEvery: 3 },
-      mechanics: { smashStreak: 3 }
+      mechanics: { smashStreak: 3, rimBounce: true }
     }
   ];
 
@@ -252,6 +315,31 @@
       brief: 'Pass 3 layers in one drop and the ball charges up — the next danger sector shatters instead of stopping you.',
       goal: { type: 'reach-base' },
       params: { layers: 9, gapWidth: 1.5, dangerProb: 0.7, dangerArc: 1.0, dangerExtraProb: 0.2, driftProb: 0, driftSpeed: 0, comboEvery: 3 }
+    },
+    {
+      id: 'l6', name: 'Sealed Rings', theme: 'ember', seed: 'lesson-6',
+      brief: 'Line up the first gap, then release. Drop through three rings in one fall to smash the solid striped ring.',
+      goal: { type: 'reach-base' },
+      params: { layers: 4, gapWidth: 1.6, dangerProb: 0 },
+      _layers: [
+        { gapCenter: 2, gapWidth: 1.6, offset: 0, drift: 0, danger: [] },
+        { gapCenter: 2, gapWidth: 2.4, offset: 0, drift: 0, danger: [] },
+        { gapCenter: 2, gapWidth: 2.4, offset: 0, drift: 0, danger: [] },
+        { gapCenter: 0, gapWidth: 0, offset: 0, drift: 0, danger: [], sealed: true }
+      ]
+    },
+    {
+      id: 'l7', name: 'Rest Lips', theme: 'dawn', seed: 'lesson-7',
+      brief: 'A pale rest lip holds the ball safely and keeps its smash charge. Land on it, line up the next gap, then drop on.',
+      goal: { type: 'reach-base' },
+      params: { layers: 5, gapWidth: 1.6, dangerProb: 0 },
+      _layers: [
+        { gapCenter: 2, gapWidth: 2.4, offset: 0, drift: 0, danger: [] },
+        { gapCenter: 2, gapWidth: 2.4, offset: 0, drift: 0, danger: [] },
+        { gapCenter: 2, gapWidth: 2.4, offset: 0, drift: 0, danger: [] },
+        { gapCenter: 5, gapWidth: 1.8, offset: 0, drift: 0, danger: [], lip: true },
+        { gapCenter: 5, gapWidth: 1.8, offset: 0, drift: 0, danger: [] }
+      ]
     }
   ];
 
@@ -282,6 +370,7 @@
     var layers = content._layers || makeLayers(content.seed, content.params);
     for (var i = 0; i < layers.length; i++) {
       var l = layers[i];
+      if (l.sealed) continue; // createGame validates the sealed layer's shape
       var dangerTotal = 0;
       for (var d = 0; d < l.danger.length; d++) dangerTotal += l.danger[d][1];
       if (dangerTotal + l.gapWidth >= Math.PI * 2 - 0.3) issues.push('layer ' + i + ' has no safe landing sector');
@@ -304,6 +393,7 @@
       if (state.phase !== 'terminal') issues.push('unbounded: solver did not terminate');
       else if (state.terminal.reason === 'tick-limit') issues.push('unbounded: hit tick limit');
       else if (guard > 60 * 60 * 10) issues.push('duration exceeds 10-minute bound');
+      else if (layers.some(function (layer) { return layer.sealed; }) && state.terminal.reason !== 'completed') issues.push('sealed ring is unreachable with a charged smash');
       // Note: solver may lose to danger (it does not look ahead); that is not a
       // soft lock. Soft lock = non-termination, checked above.
     }
@@ -317,6 +407,7 @@
     makeLayers: makeLayers,
     journeyStages: journeyStages,
     dailyFor: dailyFor,
+    weekendFor: weekendFor,
     PRACTICE: PRACTICE,
     CHALLENGES: CHALLENGES,
     LESSONS: LESSONS,

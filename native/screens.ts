@@ -28,14 +28,14 @@ import { frame } from "starhermit:engine";
 import { bindings, requestRebind } from "starhermit:input";
 import * as draw from "starhermit:draw";
 import * as ui from "starhermit:ui";
-import { Data, Rules } from "./game.ts";
+import { Data, Prog, Rules } from "./game.ts";
 import { N, S, T } from "./i18n.ts";
 import * as platform from "./platform.ts";
 import {
   app, bestKeyName, canHint, canUndo, challengeSetup, closeOnce, contentName, dailySetup, eraseData, fresh, hint, home, invite,
   journeySetup, journeyUnlocked, later, leaveToTitle, lessonSetup, next, nextJourneyIndex, objectiveText, open, pause, practiceSetup, restart,
   resultsLbLine, resume, showHelp, showJourney, showScores, showSettings, showSetup, showTitle, signIn, smashStreak, sound, stages,
-  titleSummary, today, toggleButton, undo, watchReplay,
+  titleSummary, today, toggleButton, undo, watchReplay, chooseBall, weekend, weekendSetup,
 } from "./main.ts";
 import { token } from "./style.ts";
 
@@ -113,7 +113,9 @@ function hud(L: Layout): void {
   const midChips = (): void => {
     chip("hud-score", String(Rules.totalScore(s)), "score-text", T("Score"));
     chip("hud-progress", T("Layer {n} / {total}", { n: Math.max(0, s.ball.layer + 1), total: s.config.layers.length }));
-    if (s.streak > 0) chip("hud-streak", "⚡".repeat(Math.min(3, s.streak)) + (s.streak >= smashStreak(s) ? " " + T("SMASH") : ""), "chip-text", T("Smash charge"));
+    const bases = s.config.layers.filter((l) => l.base).length;
+    if (bases > 0) chip("hud-tower", T("Tower {n} / {total}", { n: Math.min(bases + 1, (s.stats.towers ?? 0) + 1), total: bases + 1 }));
+    if (s.streak > 0) chip("hud-streak", "⚡".repeat(Math.min(3, s.streak)) + (s.streak >= smashStreak(s) && !L.phone ? " " + T("SMASH") : ""), "chip-text", T("Smash charge"));
     const timer = timerText();
     if (timer) chip("hud-timer", timer);
   };
@@ -285,6 +287,7 @@ function panelLabel(o: NonNullable<typeof app.screen>): string {
     case "practice": return T("Practice");
     case "challenges": return T("Challenges");
     case "learn": return T("Learn to Play");
+    case "balls": return T("Balls");
     case "scores": return T("Scores");
     case "help": return T("How to Play");
     case "settings": return T("Settings");
@@ -301,6 +304,7 @@ function buildPanel(o: NonNullable<typeof app.screen>, w: number, L: Layout): vo
     case "practice": practicePanel(w); break;
     case "challenges": challengePanel(w); break;
     case "learn": learnPanel(w); break;
+    case "balls": ballsPanel(w); break;
     case "scores": scoresPanel(w); break;
     case "help": helpPanel(w); break;
     case "settings": settingsPanel(w); break;
@@ -325,6 +329,7 @@ function titlePanel(w: number): void {
     { id: "btn-practice", text: T("Practice"), act: () => open("practice") },
     { id: "btn-challenges", text: T("Challenges"), act: () => open("challenges") },
     { id: "btn-learn", text: T("Learn to Play"), act: () => open("learn") },
+    { id: "btn-balls", text: T("Balls"), act: () => open("balls") },
     { id: "btn-scores", text: T("Scores"), act: showScores },
     { id: "btn-settings", text: T("Settings"), act: showSettings },
     { id: "btn-help", text: T("How to Play"), act: showHelp },
@@ -400,6 +405,18 @@ function challengePanel(w: number): void {
   para(T("Challenges"), w, "h2", "challenges-h");
   para(T("Constrained goals: move budgets, clocks, altered layouts."), w, "dim", "challenges-sub");
   ui.column("challenge-col", () => {
+    const wk = weekend();
+    {
+      const earned = !!platform.progress().balls["aurora"];
+      const wb = wk ? best[wk.id] : undefined;
+      const desc = (wk ? T(wk.description!) : T("Opens every Saturday and Sunday (UTC). Reach its base to earn the Aurora ball."))
+        + (earned ? " — " + T("ball earned") : "") + (wb ? " — " + T("best {n}", { n: wb }) : "");
+      button({
+        id: "challenge-weekend", text: T("Weekend Tower"), name: `${T("Weekend Tower")}. ${desc}`, style: "ghost-left", width: w, disabled: !wk,
+        act: () => { if (wk) showSetup(weekendSetup(wk)); },
+        content: () => ui.column("challenge-weekend-face", () => { para(T("Weekend Tower"), w - 40, "strong"); para(desc, w - 40, "small"); }, { spacing: 2, width: w - 40 }),
+      });
+    }
     for (const c of Data.CHALLENGES) {
       const b = best[c.id];
       const desc = T(c.description!) + (b ? " — " + T("best {n}", { n: b }) : "");
@@ -418,6 +435,27 @@ function learnPanel(w: number): void {
   para(T("One rule at a time. You must perform each action to advance."), w, "dim", "learn-sub");
   ui.column("learn-col", () => {
     Data.LESSONS.forEach((l, i) => button({ id: `lesson-${i + 1}`, text: (lessons[l.id] ? "✓ " : "") + (i + 1) + ". " + T(l.name), width: w, act: () => showSetup(lessonSetup(i)) }));
+  }, { spacing: 10, width: w });
+  footer([back(showTitle)], w);
+}
+
+function ballsPanel(w: number): void {
+  const p = platform.progress();
+  const open_ = Prog.unlockedBalls(p), active = Prog.activeBall(p);
+  para(T("Balls"), w, "h2", "balls-h");
+  para(T("Descend deeper to earn new looks. A look is only a coat of paint; it never changes the rules."), w, "dim", "balls-sub");
+  ui.column("balls-col", () => {
+    for (const b of Prog.BALLS) {
+      const ok = open_.includes(b.id), on = b.id === active;
+      const swatch = b.color ? "●" : "○";
+      const status = on ? T("In use") : ok ? T("Use this ball") : b.event ? T("Locked — Weekend Tower") : T("Locked — {n} more layers", { n: Math.max(0, (b.layers ?? 0) - (Number(p.lifetimeLayers) || 0)) });
+      const desc = T(b.desc) + " — " + status;
+      button({
+        id: `ball-${b.id}`, text: T(b.name), name: `${T(b.name)}. ${desc}`, style: "ghost-left", width: w, disabled: !ok, selected: on,
+        act: () => chooseBall(b.id),
+        content: () => ui.column(`ball-${b.id}-face`, () => { para(`${on ? "✓" : swatch} ${T(b.name)}`, w - 40, "strong"); para(desc, w - 40, "small"); }, { spacing: 2, width: w - 40 }),
+      });
+    }
   }, { spacing: 10, width: w });
   footer([back(showTitle)], w);
 }
@@ -550,7 +588,9 @@ function resultsPanel(w: number): void {
     kv("run-time", T("Time"), r.time, w);
     kv("run-invalid", T("Invalid actions"), String(r.invalid), w);
   }, { spacing: 0, width: w });
+  if (r.prevBest > 0 && app.mode !== "learn") para(r.total > r.prevBest ? "★ " + T("best {n}", { n: r.total }) : T("best {n}", { n: r.prevBest }), w, "dim", "results-best");
   if (r.stars != null) para(T("Journey stars: {stars}", { stars: "★".repeat(r.stars) + "☆".repeat(3 - r.stars) }), w, "dim", "results-stars");
+  if (r.balls.length) para("● " + T("New ball: {name}", { name: r.balls.map((b) => T(b.name)).join(", ") }), w, "dim", "results-balls");
   if (r.achievements.length) para("🏆 " + r.achievements.map((a) => T(a.name)).join(", "), w, "dim", "results-ach");
   const lb = resultsLbLine();
   if (lb) para(lb, w, "small", "results-lb");

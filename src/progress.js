@@ -20,12 +20,30 @@ export const ACHIEVEMENTS = [
   { key: 'milestone_hard', name: 'Crown of the Spiral', desc: 'Clear Journey stage 40.' },
   { key: 'long_haul', name: 'Thousand Layers', desc: 'Descend 1000 layers total.' },
 ];
+/**
+ * Ball looks. Cosmetic only: a look never changes the rules. `layers` is the
+ * depth milestone (layers descended over all runs) that earns it; `event`
+ * balls come only from a limited run (the Weekend Tower). `color` null keeps
+ * the theme's ball colour; `pattern` is drawn on the ball so a look reads
+ * without colour.
+ */
+export const BALLS = [
+  { id: 'pearl', name: 'Pearl', desc: 'The theme’s own ball.', color: null, pattern: 'plain', layers: 0 },
+  { id: 'cinder', name: 'Cinder', desc: 'A glowing orange ball. Descend 60 layers.', color: '#ff8a3d', pattern: 'plain', layers: 60 },
+  { id: 'candy', name: 'Candy Stripe', desc: 'A striped pink ball. Descend 200 layers.', color: '#ff5d8f', pattern: 'stripes', layers: 200 },
+  { id: 'polka', name: 'Polka', desc: 'A dotted cyan ball. Descend 500 layers.', color: '#4fd8ff', pattern: 'dots', layers: 500 },
+  { id: 'checker', name: 'Checker', desc: 'A checkered gold ball. Descend 1000 layers.', color: '#ffd23d', pattern: 'checker', layers: 1000 },
+  { id: 'aurora', name: 'Aurora', desc: 'A banded green ball. Reach the base of a Weekend Tower.', color: '#7dffb0', pattern: 'bands', event: true },
+];
+export const DEFAULT_BALL = 'pearl';
+/** Depth keys kept per day-bound seed (daily:, weekend:) so the save stays small. */
+export const DEPTH_DAY_KEEP = 30;
 export const TELEMETRY_KEYS = ['starts', 'tutorialSteps', 'roundEnds', 'retries', 'settingsChanges', 'errors'];
 
 const obj = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
 
 export function emptyProgress() {
-  return { stages: {}, lessons: {}, achievements: {}, lifetimeLayers: 0, dailyStreak: { last: null, count: 0 }, bestScores: {}, nextStage: 0 };
+  return { stages: {}, lessons: {}, achievements: {}, lifetimeLayers: 0, dailyStreak: { last: null, count: 0 }, bestScores: {}, nextStage: 0, balls: {}, ball: DEFAULT_BALL, bestDepth: {} };
 }
 export function emptySave() {
   const telemetry = {};
@@ -54,8 +72,14 @@ export function mergeProgress(a, b) {
   const sa = obj(A.dailyStreak), sb = obj(B.dailyStreak);
   const streak = String(sa.last || '') > String(sb.last || '') ? sa : String(sb.last || '') > String(sa.last || '') ? sb
     : ((sa.count || 0) >= (sb.count || 0) ? sa : sb);
+  const balls = Object.assign({}, obj(A.balls));
+  for (const [k, v] of Object.entries(obj(B.balls))) if (!balls[k] || (v && v < balls[k])) balls[k] = v;
+  const bestDepth = Object.assign({}, obj(A.bestDepth));
+  for (const [k, v] of Object.entries(obj(B.bestDepth))) if (!(Number(bestDepth[k]) >= Number(v))) bestDepth[k] = Number(v) || 0;
+  const pick = (x) => (typeof x === 'string' && BALLS.some((b) => b.id === x) ? x : null);
+  const ball = pick(A.ball) && pick(A.ball) !== DEFAULT_BALL ? A.ball : (pick(B.ball) || DEFAULT_BALL);
   return {
-    stages, bestScores, achievements,
+    stages, bestScores, achievements, balls, ball, bestDepth,
     lessons: Object.assign({}, obj(A.lessons), obj(B.lessons)),
     lifetimeLayers: Math.max(Number(A.lifetimeLayers) || 0, Number(B.lifetimeLayers) || 0),
     nextStage: Math.max(Number(A.nextStage) || 0, Number(B.nextStage) || 0),
@@ -70,6 +94,19 @@ export function normalize(raw) {
   const telemetry = {};
   for (const k of TELEMETRY_KEYS) telemetry[k] = Math.max(0, Number(obj(r.telemetry)[k]) || 0);
   return { v: 1, progress: p, telemetry };
+}
+
+/** The ball ids this progress has earned: depth milestones from the lifetime layers, plus event rewards. */
+export function unlockedBalls(p) {
+  const out = [];
+  for (const b of BALLS) {
+    if (b.event ? (p.balls && p.balls[b.id]) : (Number(p.lifetimeLayers) || 0) >= b.layers || (p.balls && p.balls[b.id])) out.push(b.id);
+  }
+  return out;
+}
+/** The selected ball, or the default when it is not unlocked. */
+export function activeBall(p) {
+  return unlockedBalls(p).includes(p.ball) ? p.ball : DEFAULT_BALL;
 }
 
 /** Merge two saves (this device's and another device's / the old cloud slot's). */
@@ -147,6 +184,22 @@ export function applyRun(p, run, stages) {
   if (p.dailyStreak.count >= 3) unlock('streak_keeper');
   if (run.mode === 'journey' && run.won && c.index === 39) unlock('milestone_hard');
   if (p.lifetimeLayers >= 1000) unlock('long_haul');
+  // ball looks: depth milestones, then a limited run's reward
+  const newBalls = [];
+  const earn = (id) => {
+    if (p.balls[id]) return;
+    p.balls[id] = run.now || 1;
+    newBalls.push(BALLS.find((b) => b.id === id));
+  };
+  for (const b of BALLS) if (!b.event && b.layers > 0 && p.lifetimeLayers >= b.layers) earn(b.id);
+  if (run.won && c.reward && BALLS.some((b) => b.id === c.reward && b.event)) earn(c.reward);
+  // the deepest fall on this seed (Practice seeds are one-off and Learn is a lesson: not kept)
+  if (run.mode !== 'practice' && run.mode !== 'learn') {
+    const depth = s.stats.layersPassed;
+    if (depth > (Number(p.bestDepth[c.seed]) || 0)) p.bestDepth[c.seed] = depth;
+    const dayKeys = Object.keys(p.bestDepth).filter((k) => k.startsWith('daily:') || k.startsWith('weekend:')).sort();
+    for (const k of dayKeys.slice(0, Math.max(0, dayKeys.length - DEPTH_DAY_KEEP))) delete p.bestDepth[k];
+  }
   let stars = null, nextIndex = null, lessonDone = false;
   if (run.mode === 'journey' && run.won) {
     stars = 1 + (s.tick <= c.parTicks ? 1 : 0) + (s.stats.bestFall >= 3 ? 1 : 0);
@@ -171,7 +224,7 @@ export function applyRun(p, run, stages) {
     }
   }
   // best scores (main.js: daily keyed by its id, the rest by the id's first two dash parts)
-  const bestKey = c.id.startsWith('daily-') ? c.id : c.id.split('-').slice(0, 2).join('-');
+  const bestKey = c.id.startsWith('daily-') || c.id.startsWith('weekend-') ? c.id : c.id.split('-').slice(0, 2).join('-');
   if (run.won && run.total > (p.bestScores[bestKey] || 0)) p.bestScores[bestKey] = run.total;
-  return { stars, nextIndex, newly, lessonDone };
+  return { stars, nextIndex, newly, lessonDone, newBalls };
 }

@@ -211,7 +211,55 @@ test('smash: streak >= threshold breaks danger instead of losing', () => {
   // 3-layer streak builds, then danger at layer 3 smashed, then danger-free layer 4? —
   // layer 4's gap is at PI and ball at angle 0 → after smash the ball lands on layer 4 (safe).
   ok(s.stats.smashes >= 1, 'smash happened');
-  ok(s.score.smash >= 25);
+  ok(s.score.smash >= 50);
+});
+test('rim bounce: a charged ball clipping a safe rim bounces, loses charge, and can still drop', () => {
+  const rim = (on) => {
+    const content = simpleContent({ seed: 'rim', mechanics: on ? { smashStreak: 3, rimBounce: true } : { smashStreak: 3 } });
+    // three aligned rings charge the ball; ring 3's gap edge sits just past the ball's clear zone
+    const half = 1.2 / 2 - 0.045;
+    const edge = half + 0.07; // inside the rim band, outside the clear gap
+    content._layers = [
+      { offset: 0, gapCenter: 0, gapWidth: 1.5, danger: [], drift: 0 },
+      { offset: 0, gapCenter: 0, gapWidth: 1.5, danger: [], drift: 0 },
+      { offset: 0, gapCenter: 0, gapWidth: 1.5, danger: [], drift: 0 },
+      { offset: 0, gapCenter: edge, gapWidth: 1.2, danger: [], drift: 0 },
+      { offset: 0, gapCenter: edge, gapWidth: 1.2, danger: [], drift: 0 }
+    ];
+    const s = R.createGame(C.toConfig(content, { mode: 'practice' }));
+    const events = [];
+    let guard = 0;
+    while (s.phase !== 'terminal' && guard++ < 6000) {
+      R.step(s);
+      if (s.lastEvent) events.push(s.lastEvent.type);
+      if (s.lastEvent && (s.lastEvent.type === 'bounce' || s.lastEvent.type === 'land')) break;
+    }
+    return { s, events };
+  };
+  const off = rim(false);
+  eq(off.events[off.events.length - 1], 'land', 'without rimBounce the clip lands');
+  const on = rim(true);
+  eq(on.events[on.events.length - 1], 'bounce', 'clip bounces');
+  eq(on.s.phase, 'falling', 'ball stays in the air');
+  eq(on.s.streak, 0, 'smash charge cleared');
+  ok(on.s.ball.vy < 0, 'ball rises');
+  eq(on.s.stats.rimBounces, 1);
+  // rotate the gap under the ball while it is airborne: it drops through ring 3
+  const before = on.s.stats.layersPassed;
+  R.applyCommand(on.s, { type: 'rotateStart', dir: -1 }); // gap sits at +angle; -1 brings it under the ball
+  let g = 0;
+  while (on.s.phase === 'falling' && on.s.stats.layersPassed === before && g++ < 600) {
+    if (on.s.rotating !== 0 && R.gapAlignment(on.s, 3).clear) R.applyCommand(on.s, { type: 'rotateStop' });
+    R.step(on.s);
+  }
+  ok(on.s.stats.layersPassed > before, 'dropped through the gap after the bounce');
+  R.applyCommand(on.s, { type: 'rotateStop' });
+  for (let i = 0; i < 30; i++) R.step(on.s);
+  R.applyCommand(on.s, { type: 'abandon' });
+  ok(R.verifyEnvelope(R.buildEnvelope(on.s, 0)).ok, 'run with a bounce replays deterministically');
+});
+test('rim bounce is only on the Breaker challenge', () => {
+  eq(C.CHALLENGES.filter((c) => c.mechanics && c.mechanics.rimBounce).map((c) => c.id).join(), 'c-smash');
 });
 test('time bonus under par', () => {
   const content = simpleContent({ seed: 'par' });
@@ -349,6 +397,133 @@ test('all 40 journey stages validate (legality, bounded, no soft lock)', () => {
 test('all challenges and lessons validate', () => {
   for (const c of C.CHALLENGES) ok(C.validateContent(c).ok, c.id);
   for (const l of C.LESSONS) ok(C.validateContent(l).ok, l.id);
+});
+test('sealed rings stop an uncharged ball and consume a charged smash, including in replays', () => {
+  const lesson = C.LESSONS.find((l) => l.id === 'l6');
+  const cfg = C.toConfig(lesson, { mode: 'learn', allowUndo: true });
+  function play(config) {
+    const state = R.createGame(config);
+    R.applyCommand(state, { type: 'rotateStart', dir: -1 });
+    while (state.phase === 'rest' && state.tick < 120) R.step(state);
+    eq(state.phase, 'falling');
+    R.applyCommand(state, { type: 'rotateStop' });
+    let smash = null;
+    while (state.phase !== 'terminal' && state.tick < 180) {
+      R.step(state);
+      if (state.lastEvent?.type === 'smash') smash = state.lastEvent;
+    }
+    ok(R.verifyEnvelope(R.buildEnvelope(state, 0)).ok, 'run replays deterministically');
+    return { state, smash };
+  }
+  const sealed = cfg.layers[3];
+  const stopped = play({ ...cfg, layers: [cfg.layers[0], cfg.layers[1], sealed] });
+  eq(stopped.state.terminal.reason, 'sealed-ring');
+  eq(stopped.state.ball.y, 2);
+  eq(stopped.state.ball.vy, 0);
+  eq(stopped.state.stats.layersPassed, 2);
+  eq(stopped.state.score.smash, 0);
+  const cleared = play(cfg);
+  eq(cleared.state.terminal.reason, 'completed');
+  eq(cleared.state.stats.layersPassed, 4);
+  eq(cleared.state.stats.smashes, 1);
+  eq(cleared.state.score.smash, R.SCORE.SMASH);
+  eq(cleared.state.streak, 0);
+  eq(cleared.smash.sealed, true);
+});
+// ---------- Rest lips, tower chains, rings that turn, the weekend tower
+function lipCharge(lip) {
+  const L = (gc, gw, extra) => Object.assign({ offset: 0, gapCenter: gc, gapWidth: gw, danger: [], drift: 0 }, extra || {});
+  const content = simpleContent({ seed: 'lip' });
+  // three aligned rings charge the ball; ring 3 holds its gap far from the ball
+  content._layers = [L(0, 2), L(0, 2), L(0, 2), L(3, 1.4, lip ? { lip: true } : {}), L(3, 1.4)];
+  const s = R.createGame(C.toConfig(content, { mode: 'practice' }));
+  let guard = 0, last = null;
+  while (s.phase !== 'terminal' && guard++ < 3000) {
+    R.step(s);
+    if (s.lastEvent && s.lastEvent.type === 'land') { last = s.lastEvent; break; }
+  }
+  return { s, last };
+}
+test('a rest lip keeps the smash charge; a plain ring clears it', () => {
+  const plain = lipCharge(false);
+  eq(plain.s.streak, 0, 'plain landing clears the charge');
+  const lip = lipCharge(true);
+  eq(lip.s.streak, 3, 'the lip keeps the charge');
+  eq(lip.last.lip, true);
+  eq(lip.s.phase, 'resolving');
+  // the player waits, lines up the gap, and drops on with the charge intact
+  for (let i = 0; i < 20; i++) R.step(lip.s);
+  eq(lip.s.phase, 'rest');
+  R.applyCommand(lip.s, { type: 'rotateStart', dir: -1 });
+  let g = 0;
+  while (lip.s.phase === 'rest' && g++ < 600) R.step(lip.s);
+  eq(lip.s.phase, 'falling');
+  ok(lip.s.streak >= 3, 'still charged when the fall starts');
+  R.applyCommand(lip.s, { type: 'abandon' });
+  ok(R.verifyEnvelope(R.buildEnvelope(lip.s, 0)).ok, 'a lip run replays');
+});
+test('lip and base rings reject danger sectors and sealing', () => {
+  const bad = (extra) => R.validateConfig({ seed: 1, layers: [{ offset: 0, gapCenter: 0, gapWidth: 1.4, danger: [], drift: 0 }, Object.assign({ offset: 0, gapCenter: 0, gapWidth: 1.4, danger: [], drift: 0 }, extra)] });
+  eq(bad({ lip: true }), null);
+  eq(bad({ base: true }), null);
+  eq(bad({ lip: true, danger: [[0, 1]] }), 'lip-ring-malformed');
+  eq(bad({ base: true, danger: [[0, 1]] }), 'lip-ring-malformed');
+});
+test('lipEvery marks every Nth ring a lip without danger and leaves other layouts alone', () => {
+  const p = { layers: 20, gapWidth: 1.2, dangerProb: 0.8, dangerArc: 1, dangerExtraProb: 0.3, driftProb: 0.3, driftSpeed: 0.004, comboEvery: 4 };
+  const plain = C.makeLayers('lipseed', p);
+  const lips = C.makeLayers('lipseed', Object.assign({}, p, { lipEvery: 5 }));
+  eq(plain.length, lips.length);
+  lips.forEach((l, i) => {
+    if (i % 5 === 4 && i < lips.length - 1) { eq(l.lip, true, 'ring ' + i); eq(l.danger.length, 0); }
+    else { eq(l.lip, undefined); eq(JSON.stringify(l), JSON.stringify(plain[i]), 'ring ' + i + ' unchanged'); }
+  });
+  ok(plain.every((l) => !l.lip && !l.base));
+});
+test('a chain of short towers scores as one run and each base banks a bonus', () => {
+  const chain = C.CHALLENGES.find((c) => c.id === 'c-chain');
+  const layers = C.makeLayers(chain.seed, chain.params);
+  const bases = layers.map((l, i) => (l.base ? i : -1)).filter((i) => i >= 0);
+  eq(bases.join(), '5,11,17');
+  eq(layers.length, 4 * 5 + 3);
+  ok(layers.filter((l) => l.base).every((l) => l.lip && l.danger.length === 0));
+  const content = simpleContent({ id: 'chain-t', seed: 'chain-t', params: { layers: 3, towers: 3, gapWidth: 1.5, dangerProb: 0, dangerArc: 0.9, dangerExtraProb: 0, driftProb: 0, driftSpeed: 0, comboEvery: 0 } });
+  ok(C.validateContent(content).ok);
+  const s = R.createGame(C.toConfig(content, { mode: 'challenge' }));
+  solve(s);
+  eq(s.terminal.reason, 'completed');
+  eq(s.stats.towers, 2);
+  eq(s.score.towers, 2 * R.SCORE.TOWER);
+  eq(R.totalScore(s), s.score.layers + s.score.combo + s.score.precision + s.score.smash + s.score.completion + s.score.timeBonus + 2 * R.SCORE.TOWER);
+  ok(R.verifyEnvelope(R.buildEnvelope(s, 0)).ok, 'a chain run replays');
+  // a run with no base never gains the component
+  const solo = R.createGame(C.toConfig(simpleContent({ seed: 'solo' }), { mode: 'practice' }));
+  solve(solo);
+  eq(solo.score.towers, undefined);
+});
+test('rings that spin themselves turn while the tower is still', () => {
+  const content = simpleContent({ seed: 'spin' });
+  content._layers = [{ offset: 0, gapCenter: 1, gapWidth: 1.4, danger: [], drift: 0.01 }, { offset: 0, gapCenter: 1, gapWidth: 1.4, danger: [], drift: -0.01 }];
+  const s = R.createGame(C.toConfig(content, { mode: 'practice' }));
+  const before = [R.gapAlignment(s, 0).delta, R.gapAlignment(s, 1).delta];
+  for (let i = 0; i < 30; i++) R.step(s);
+  eq(s.towerAngle, 0, 'the tower never turned');
+  const after = [R.gapAlignment(s, 0).delta, R.gapAlignment(s, 1).delta];
+  ok(Math.abs(after[0] - before[0]) > 0.1 || s.ball.layer > -1, 'ring 0 turned (or dropped the ball through)');
+  ok(Math.sign(after[1] - before[1]) !== Math.sign(after[0] - before[0]) || s.ball.layer > -1, 'rings can turn opposite ways');
+  ok(C.journeyStages().some((st) => st.params.driftProb > 0), 'Journey has rings that turn');
+});
+test('the weekend tower exists only on UTC Saturday and Sunday, one per weekend', () => {
+  const sat = C.weekendFor(new Date(Date.UTC(2026, 11, 5, 23, 59)));
+  const sun = C.weekendFor(new Date(Date.UTC(2026, 11, 6, 0, 0)));
+  ok(sat && sun);
+  eq(sat.id, 'weekend-2026-12-05');
+  eq(sun.id, sat.id);
+  eq(sun.seed, sat.seed);
+  eq(sat.reward, 'aurora');
+  for (const d of [7, 8, 9, 10, 11]) eq(C.weekendFor(new Date(Date.UTC(2026, 11, d, 12))), null, 'day ' + d);
+  eq(C.weekendFor(new Date(Date.UTC(2026, 11, 12, 12))).id, 'weekend-2026-12-12');
+  for (const k of [5, 12, 19, 26]) ok(C.validateContent(C.weekendFor(new Date(Date.UTC(2026, 11, k, 12)))).ok, 'weekend ' + k);
 });
 test('daily content is immutable for a given UTC day', () => {
   const d = new Date(Date.UTC(2026, 7, 19, 23, 59));

@@ -1,0 +1,42 @@
+# viewport 390x844@3
+until 600 Spiral Drop
+frames 30
+save m
+touch ▶ Play — start the Journey
+until 120 =Start
+frames 10
+save j-intro
+touch =Start
+until 300 =3
+frames 100
+save j-a
+repeat 3000 until Score breakdown
+swipe 72% 55% 28% 55% 8
+frames 25
+swipe 28% 55% 72% 55% 8
+frames 25
+end
+frames 10
+save j-res
+touch ← Menu
+until 120 Daily Drop
+touch =Daily Drop
+until 120 =Start
+save d-intro
+touch =Start
+until 300 =3
+frames 100
+save d-a
+repeat 3000 until Score breakdown
+swipe 72% 55% 28% 55% 8
+frames 25
+swipe 28% 55% 72% 55% 8
+frames 25
+end
+frames 10
+save d-res
+touch ← Menu
+until 120 Daily Drop
+touch =Balls
+until 120 A look is only a coat of paint
+save balls

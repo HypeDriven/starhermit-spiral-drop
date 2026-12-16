@@ -29,7 +29,7 @@ import { afterRender, clipboard, frame, levelSettings, onFixedUpdate, onPreferen
 import { isDown, isKeyDown, onAction, onPointerButton, onPointerMove, onTouch } from "starhermit:input";
 import * as ui from "starhermit:ui";
 import { onSessionEnded, requestSignIn } from "starhermit:platform";
-import { Data, Prog, Rules, type Achievement, type Content, type Envelope, type Lesson, type SimEvent, type State } from "./game.ts";
+import { Data, Prog, Rules, type Achievement, type Ball, type Content, type Envelope, type Lesson, type SimEvent, type State } from "./game.ts";
 import * as audio from "./audio.ts";
 import { N, S, T } from "./i18n.ts";
 import * as platform from "./platform.ts";
@@ -38,14 +38,14 @@ import * as render from "./render.ts";
 import { drawScreens, hudRects } from "./screens.ts";
 import { applyContrast, initStyles } from "./style.ts";
 
-export type Screen = "title" | "setup" | "journey" | "practice" | "challenges" | "learn" | "scores" | "help" | "settings" | "pause" | "results" | "erase";
+export type Screen = "title" | "setup" | "journey" | "practice" | "challenges" | "learn" | "balls" | "scores" | "help" | "settings" | "pause" | "results" | "erase";
 export type Phase = "title" | "countdown" | "active" | "paused" | "results" | "replay";
 export type Mode = "journey" | "daily" | "practice" | "challenge" | "learn";
 export interface SetupInfo { title: string; description: string; assists: string; rules: string[]; duration: string; ranked: boolean; start: () => void }
 export interface Results {
   reason: string; won: boolean; headline: string; components: [string, number][]; total: number;
   layers: string; bestFall: number; smashes: number; time: string; invalid: number; stars: number | null; nextLabel: string | null;
-  achievements: Achievement[]; lb: platform.Posted | "posting" | null;
+  achievements: Achievement[]; balls: Ball[]; prevBest: number; lb: platform.Posted | "posting" | null;
 }
 export interface ScoresData { local: { key: string; score: number }[]; global: platform.BoardRow[]; friends: platform.BoardRow[]; tab: "local" | "global" | "friends" }
 
@@ -106,6 +106,7 @@ export function sound(ev: audio.Sfx, data?: SimEvent): void {
   if (!platform.options.captions) return;
   let text: string | null = CAPTIONS[ev] ? T(CAPTIONS[ev]!) : null;
   if (ev === "passThrough") text = T("Layer passed ×{n}", { n: Math.min(6, data?.streak || 1) });
+  if (ev === "smash" && data?.sealed) text = T("Sealed ring smashed");
   if (ev === "land") {
     if (data && (data.falls ?? 0) > 1) text = T("Combo ×{n}", { n: data.falls! });
     if (data && data.precision) text = T("Precision landing");
@@ -119,6 +120,7 @@ export function themeFor(c: Content): ReturnType<typeof Data.themeById> { return
 export function contentName(c: Content | null): string {
   if (!c) return "";
   if (c.id && c.id.startsWith("daily-") && c.day) return T("Daily Drop — {date}", { date: c.day });
+  if (c.practice) { const pr = Data.PRACTICE.find((x) => x.id === c.practice); if (pr) return T("Practice — {name}", { name: T(pr.name) }); }
   return c.name ? T(c.name) : c.id;
 }
 export const smashStreak = (s: State): number => (s.config.mechanics && s.config.mechanics.smashStreak) || Rules.SMASH_STREAK;
@@ -147,6 +149,7 @@ function firstFocus(s: Screen): string | null {
     case "title": return "btn-play";
     case "setup": return "btn-start";
     case "journey": return `stage-${journeyUnlocked() + 1}`;
+    case "balls": return `ball-${Prog.activeBall(platform.progress())}`;
     case "pause": return "btn-resume";
     case "results": return "btn-primary";
     case "erase": return "btn-erase-no";
@@ -184,6 +187,7 @@ export function showScores(): void {
 /** main.js bestKeyName: a local best-score key's name. */
 export function bestKeyName(k: string): string {
   if (k.startsWith("daily-")) return T("Daily Drop — {date}", { date: k.slice(6) });
+  if (k.startsWith("weekend-")) return T("Weekend Tower — {date}", { date: k.slice(8) });
   const st = stages.find((x) => x.id === k);
   if (st) return T("Stage {n} — {name}", { n: st.index! + 1, name: T(st.name!) });
   const ch = Data.CHALLENGES.find((x) => x.id === k);
@@ -195,6 +199,18 @@ export function bestKeyName(k: string): string {
   return k;
 }
 
+/** The rules a tower's own features add (rest lips, tower chains, rim bounces, rings that turn). */
+export function featureRules(c: Content): string[] {
+  const out: string[] = [];
+  const p = c.params;
+  if (p.driftProb > 0) out.push(T("Some rings turn on their own, whatever you do."));
+  if (p.lipEvery || (p.towers ?? 0) > 1) out.push(T("Pale rest lips hold the ball safely and keep its smash charge."));
+  if ((p.towers ?? 0) > 1) out.push(T("Each tower base banks a bonus; the whole chain scores as one run."));
+  if (c.mechanics?.rimBounce) out.push(T("Clipping a safe rim bounces the ball and clears its smash charge."));
+  if (platform.progress().bestDepth[c.seed]) out.push(T("A faint ring marks your deepest fall on this tower."));
+  return out;
+}
+
 // ------------------------------------------------------------------ mode setup (main.js modeSetupInfo)
 const seconds = (layers: number): string => Math.ceil((layers * 3) / 10) * 10 + "s";
 export function journeySetup(i: number): () => SetupInfo {
@@ -203,7 +219,7 @@ export function journeySetup(i: number): () => SetupInfo {
     title: T("Stage {n} — {name}", { n: st.index! + 1, name: T(st.name!) }),
     description: T("Theme: {theme}. Par {n}s.", { theme: T(themeFor(st).name), n: Math.round(st.parTicks! / Rules.TICK_RATE) }),
     assists: T("none"),
-    rules: [T("Reach the base by dropping through every ring’s gap."), T("Striped sectors end the run."), T("Falls of 3+ rings charge a smash.")],
+    rules: [T("Reach the base by dropping through every ring’s gap."), T("Striped sectors end the run."), T("Falls of 3+ rings charge a smash."), ...featureRules(st)],
     duration: seconds(st.params.layers), ranked: false,
     start: () => startRun(st, "journey", false),
   });
@@ -227,11 +243,23 @@ export function challengeSetup(id: string): () => SetupInfo {
   const ch = Data.CHALLENGES.find((c) => c.id === id)!;
   return () => {
     const rules = [T("Reach the base under the constraint.")];
+    rules.push(...featureRules(ch));
     if (ch.moveLimitTicks) rules.push(T("Rotation budget: {n}s of total turning.", { n: Math.round(ch.moveLimitTicks / Rules.TICK_RATE) }));
     if (ch.timeLimitTicks) rules.push(T("Clock: {n}s.", { n: Math.round(ch.timeLimitTicks / Rules.TICK_RATE) }));
     return { title: T(ch.name!), description: T(ch.description!), assists: T("none"), rules, duration: T("1–3 min"), ranked: false, start: () => startRun(ch, "challenge", false) };
   };
 }
+export function weekendSetup(w: Content): () => SetupInfo {
+  return () => ({
+    title: T(w.name!),
+    description: T(w.description!),
+    assists: T("none"),
+    rules: [T("Reach the base to earn the Aurora ball."), T("One shared tower for the whole weekend (UTC)."), ...featureRules(w)],
+    duration: T("1–3 min"), ranked: false,
+    start: () => startRun(w, "challenge", false),
+  });
+}
+export function weekend(): Content | null { return Data.weekendFor(new Date(platform.nowMs())); }
 export function dailySetup(): () => SetupInfo {
   return () => {
     const d = today();
@@ -239,7 +267,7 @@ export function dailySetup(): () => SetupInfo {
       title: contentName(d),
       description: T("One shared seed per UTC day. Everyone gets the same tower. Your best run is kept."),
       assists: T("none"),
-      rules: [T("Same seed and ruleset for all players today."), T("No undo or hints.")],
+      rules: [T("Same seed and ruleset for all players today."), T("No undo or hints."), ...featureRules(d)],
       duration: T("1–2 min"), ranked: false,
       start: () => startRun(d, "daily", false),
     };
@@ -277,6 +305,8 @@ export function startRun(content: Content, mode: Mode, allowUndo: boolean, lesso
   toggleDir = 0;
   drag = null;
   render.applyTheme(themeFor(content));
+  applyBall();
+  render.setGhost(mode === "practice" || mode === "learn" ? null : platform.progress().bestDepth[content.seed] ?? null);
   render.setLayers(cfg.layers);
   render.clearParticles();
   open(null);
@@ -285,6 +315,19 @@ export function startRun(content: Content, mode: Mode, allowUndo: boolean, lesso
   platform.bump("starts");
   platform.persist();
   beginCountdown();
+}
+/** The player's chosen ball look on the tower. */
+export function applyBall(): void {
+  const p = platform.progress();
+  const b = Prog.BALLS.find((x) => x.id === Prog.activeBall(p)) ?? Prog.BALLS[0]!;
+  render.setBall(b.color, b.pattern);
+}
+export function chooseBall(id: string): void {
+  const p = platform.progress();
+  if (!Prog.unlockedBalls(p).includes(id)) return;
+  p.ball = id;
+  platform.persist();
+  applyBall();
 }
 function beginCountdown(): void {
   app.phase = "countdown";
@@ -351,6 +394,7 @@ export function next(): void {
   else if (app.content) startRun(app.content, app.mode, app.allowUndo, app.lesson);
 }
 
+let idleTicks = 0;
 let rotating = 0;
 function sendCmd(cmd: { type: string; dir?: number }): void {
   const s = app.state;
@@ -379,8 +423,12 @@ export function canUndo(): boolean { return !!app.state && app.phase === "active
 export const canHint = (): boolean => app.phase === "active" && (app.mode === "practice" || app.mode === "learn");
 export function hint(): void {
   if (!app.state || !canHint()) return;
-  const h = Rules.hint(app.state);
-  const msg = h.action === "wait" ? T("Gap aligned — hold still!")
+  showHint();
+}
+function showHint(): void {
+  const h = Rules.hint(app.state!);
+  const msg = h.reason === "sealed-ring" ? T("A sealed ring needs a charged smash.")
+    : h.action === "wait" ? T("Gap aligned — hold still!")
     : h.action === "rotateLeft" ? T("Rotate left ({n}° to go)", { n: Math.round(h.degreesOff ?? 0) })
     : h.action === "rotateRight" ? T("Rotate right ({n}° to go)", { n: Math.round(h.degreesOff ?? 0) }) : T("Keep going.");
   toast(msg);
@@ -391,21 +439,25 @@ export function hint(): void {
 function finishRun(): void {
   const s = app.state!;
   const c = app.content!;
-  stopRotation();
+  // the rules already stopped the tower at the terminal tick: a rotateStop now would count as an invalid action
+  rotating = 0; toggleDir = 0; drag = null;
   const total = Rules.totalScore(s);
   const won = s.terminal!.reason === "completed";
   platform.bump("roundEnds");
+  const bestKey = c.id.startsWith("daily-") || c.id.startsWith("weekend-") ? c.id : c.id.split("-").slice(0, 2).join("-");
+  const prevBest = platform.progress().bestScores[bestKey] ?? 0;
   const run = Prog.applyRun(platform.progress(), {
     mode: app.mode, content: c, state: s, won, total, lessonGoalMet: app.lessonGoalMet, lesson: app.lesson, nowMs: platform.nowMs(), now: Date.now(),
   }, stages);
   if (run.lessonDone) platform.bump("tutorialSteps");
-  for (let i = 0; i < run.newly.length; i++) sound("achievement");
+  for (let i = 0; i < run.newly.length + run.newBalls.length; i++) sound("achievement");
   platform.persist();
   app.nextStage = run.nextIndex != null ? stages[run.nextIndex]! : null;
   app.replayEnv = Rules.buildEnvelope(s, 0);
   app.phase = "results";
   const reasonText: Record<string, string> = {
     "completed": N("Base Reached!"), "danger-sector": N("Shattered on a danger sector"), "move-limit-exceeded": N("Out of rotation budget"),
+    "sealed-ring": N("Stopped by a sealed ring"),
     "time-expired": N("Time expired"), "abandoned": N("Run abandoned"), "tick-limit": N("Run timed out"),
   };
   const r: Results = {
@@ -413,10 +465,11 @@ function finishRun(): void {
     components: [
       [N("Layers descended"), s.score.layers], [N("Combo bonuses"), s.score.combo], [N("Precision landings"), s.score.precision],
       [N("Smashes"), s.score.smash], [N("Completion"), s.score.completion], [N("Time bonus"), s.score.timeBonus],
+      ...(s.score.towers ? [[N("Tower bases"), s.score.towers] as [string, number]] : []),
     ],
     total, layers: s.stats.layersPassed + " / " + s.config.layers.length, bestFall: s.stats.bestFall, smashes: s.stats.smashes,
     time: (s.tick / Rules.TICK_RATE).toFixed(1) + "s", invalid: s.stats.invalidActions, stars: run.stars,
-    nextLabel: app.nextStage ? app.nextStage.name! : null, achievements: run.newly, lb: null,
+    nextLabel: app.nextStage ? app.nextStage.name! : null, achievements: run.newly, balls: run.newBalls, prevBest, lb: null,
   };
   app.results = r;
   // Signed in: Journey, Daily and Challenge runs (no undo or hints) post to the high-score board.
@@ -549,6 +602,7 @@ const attractCfg = Data.toConfig({ id: "attract", version: 1, seed: "attract", p
 let attract: State = Rules.createGame(attractCfg);
 let attractPrev = { angle: 0, y: 0 };
 function attractTheme(): void {
+  render.setGhost(null);
   render.applyTheme(Data.themeById("ember"));
   render.setLayers(attractCfg.layers);
   render.clearParticles();
@@ -568,9 +622,18 @@ function mapEvent(ev: SimEvent | null): void {
   if (!ev) return;
   render.handleEvent(ev);
   if (ev.type === "fallStart") sound("fallStart");
-  else if (ev.type === "passThrough") { sound("passThrough", ev); audio.setIntensity(Math.min(1, (ev.streak ?? 0) / 4)); }
-  else if (ev.type === "land") { sound("land", ev); audio.setIntensity(0); }
-  else if (ev.type === "smash") sound("smash");
+  else if (ev.type === "passThrough") { sound("passThrough", ev); if (ev.base) caption(T("Tower base reached")); if (app.state && (ev.streak ?? 0) === smashStreak(app.state)) { caption(T("SMASH")); toast(T("SMASH"), 900); announce(T("SMASH")); } audio.setIntensity(Math.min(1, (ev.streak ?? 0) / 4)); }
+  else if (ev.type === "land") {
+    sound("land", ev);
+    if (ev.base) caption(T("Tower base reached"));
+    else if (ev.lip) caption(T("Rest lip — charge kept"));
+    if (ev.lip || ev.base) audio.setIntensity(Math.min(1, (app.state?.streak ?? 0) / 4)); else audio.setIntensity(0);
+  }
+  else if (ev.type === "bounce") { sound("land", ev); caption(T("Rim bounce — charge lost")); audio.setIntensity(0); }
+  else if (ev.type === "smash") {
+    sound("smash", ev);
+    if (ev.sealed) announce(T("Sealed ring smashed"));
+  }
   else if (ev.type === "invalid") audio.play("invalid");
   else if (ev.type === "undo") sound("undo");
 }
@@ -594,6 +657,10 @@ onFixedUpdate(() => {
   if (s.phase !== "resolving") setRotation(steering()); else if (drag && drag.dir && --drag.idle <= 0) drag.dir = 0;
   Rules.step(s);
   mapEvent(s.lastEvent);
+  // a first-timer idling on a ring (the first four Journey stages) is nudged once toward the gap
+  if (app.mode === "journey" && (app.content?.index ?? 99) < 4 && s.phase === "rest" && s.rotating === 0) {
+    if (++idleTicks === 300) showHint();
+  } else idleTicks = 0;
   // lesson 1's goal: rotate for N ticks in all — marked at once, play on
   const l = app.lesson;
   if (app.mode === "learn" && l && l.goal.type === "rotate" && !app.lessonGoalMet && s.stats.rotationTicks >= (l.goal.ticks ?? 0)) {
@@ -629,6 +696,7 @@ onStart(() => {
   audio.startMusic();
   render.setReducedMotion(preferences().reducedMotion);
   render.setPalette(platform.options.cvdPalette, Data.CVD_THEME_PATCH);
+  applyBall();
   applyLook();
   attractTheme();
   render.setActive(true);
@@ -680,14 +748,14 @@ onRender(__l10nRender((interp) => {
       const a = moving ? interp : 1;
       view = {
         towerAngle: lerpAngle(prevAngle, s.towerAngle, a), ballY: prevBallY + (s.ball.y - prevBallY) * a, phase: s.phase, streak: s.streak,
-        smashReady: s.streak >= smashStreak(s), restRing: Math.min(s.ball.layer + 1, s.config.layers.length - 1), tick: s.tick,
+        smashReady: s.streak >= smashStreak(s), restRing: Math.min(s.ball.layer + 1, s.config.layers.length - 1), passedRing: s.ball.layer, tick: s.tick,
       };
     } else {
       const a = interp;
       view = {
         towerAngle: lerpAngle(attractPrev.angle, attract.towerAngle, a), ballY: attractPrev.y + (attract.ball.y - attractPrev.y) * a,
         phase: attract.phase, streak: attract.streak, smashReady: false,
-        restRing: Math.min(attract.ball.layer + 1, attract.config.layers.length - 1), tick: attract.tick,
+        restRing: Math.min(attract.ball.layer + 1, attract.config.layers.length - 1), passedRing: attract.ball.layer, tick: attract.tick,
       };
     }
     render.update(view, frameDt || DT, f.width, f.height);

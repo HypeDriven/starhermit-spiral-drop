@@ -1,0 +1,49 @@
+# viewport 1280x720@1
+until 600 Spiral Drop
+frames 30
+save title
+click ▶ Play — start the Journey
+until 120 =Start
+save j-setup
+click =Start
+until 300 =3
+hold ArrowRight
+frames 300
+save j1-mid
+until 3000 Score breakdown
+release ArrowRight
+save j1-res
+click Next
+until 300 =3
+hold ArrowRight
+frames 300
+save j2-mid
+until 3000 Score breakdown
+release ArrowRight
+save j2-res
+click Next
+until 300 =3
+hold ArrowRight
+until 3000 Score breakdown
+release ArrowRight
+save j3-res
+click Watch replay
+until 120 Replay
+frames 100
+save replay
+until 2000 Daily Drop
+click =Practice
+until 120 Never affects ratings
+click Calm — 10 layers, light danger
+until 120 =Start
+click =Start
+until 300 =3
+hold ArrowRight
+until 3000 Score breakdown
+release ArrowRight
+save practice-res
+click ← Menu
+until 120 Daily Drop
+click =Learn to Play
+until 120 One rule at a time
+save learn
