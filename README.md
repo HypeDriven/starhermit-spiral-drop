@@ -6,7 +6,7 @@ Rotate a layered tower so a falling ball passes through safe gaps and avoids
 striped danger sectors. Chain drops to charge a smash. The Sealed Rings lesson
 teaches how to use the charge to break a solid ring.
 
-A StarHermit engine script game (engine 1.71.0, `engine.minor=70`): played
+A StarHermit engine script game (engine 1.72.0, `engine.minor=71`): played
 natively by the StarHermit client and in browsers by the engine's web
 runtime (`index.html` is the loader `npm run package` writes). See `spec.md`
 for the full running specification.
@@ -14,7 +14,7 @@ for the full running specification.
 ## Run
 
 ```
-starhermit .            # the StarHermit 1.71.0 runtime
+starhermit .            # the StarHermit 1.72.0 runtime
 npm start               # local static server (server.js) for the web loader
 ```
 
